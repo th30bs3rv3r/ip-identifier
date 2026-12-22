@@ -22,7 +22,7 @@ Rebuilt in pure Python (standard library only) — no `curl`, `jq`, `figlet`, or
 ### Option 1: Install as a CLI command (recommended)
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/th30bs3rv3r/ip-identifier.git
 cd ip-identifier
 python -m pip install .
 ```

@@ -13,7 +13,16 @@ from typing import Optional, Sequence, TextIO
 from . import __version__
 from .models import CSV_FIELDS, TRACE_CSV_FIELDS, HopResult, IPResult, TraceResult
 
-BANNER = r"""
+BANNER_UNICODE = r"""
+ ██╗██████╗       ██╗██████╗ ███████╗███╗   ██╗████████╗██╗███████╗██╗███████╗██████╗
+ ██║██╔══██╗      ██║██╔══██╗██╔════╝████╗  ██║╚══██╔══╝██║██╔════╝██║██╔════╝██╔══██╗
+ ██║██████╔╝█████╗██║██║  ██║█████╗  ██╔██╗ ██║   ██║   ██║█████╗  ██║█████╗  ██████╔╝
+ ██║██╔═══╝ ╚════╝██║██║  ██║██╔══╝  ██║╚██╗██║   ██║   ██║██╔══╝  ██║██╔══╝  ██╔══██╗
+ ██║██║           ██║██████╔╝███████╗██║ ╚████║   ██║   ██║██║     ██║███████╗██║  ██║
+ ╚═╝╚═╝           ╚═╝╚═════╝ ╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝╚═╝     ╚═╝╚══════╝╚═╝  ╚═╝
+""".strip("\n")
+
+BANNER_ASCII = r"""
  ___ ____     ___ ____  _____ _   _ _____ ___ _____ ___ _____ ____
 |_ _|  _ \   |_ _|  _ \| ____| \ | |_   _|_ _|  ___|_ _| ____|  _ \
  | || |_) |   | || | | |  _| |  \| | | |  | || |_   | ||  _| | |_) |
@@ -21,8 +30,42 @@ BANNER = r"""
 |___|_|      |___|____/|_____|_| \_| |_| |___|_|   |___|_____|_| \_\
 """.strip("\n")
 
-SEPARATOR = "=" * 68
-TRACE_SEPARATOR = "=" * 108
+# Backwards-compatible alias
+BANNER = BANNER_UNICODE
+
+_BANNER_GRADIENT = (
+    "38;5;51",
+    "38;5;45",
+    "38;5;39",
+    "38;5;75",
+    "38;5;105",
+    "38;5;141",
+)
+
+TABLE_WIDTH = 68
+TRACE_WIDTH = 108
+SEPARATOR = "=" * TABLE_WIDTH
+TRACE_SEPARATOR = "=" * TRACE_WIDTH
+
+
+def supports_unicode(stream: Optional[TextIO] = None) -> bool:
+    """Return True if `stream` can safely render Unicode box-drawing characters."""
+    target = stream if stream is not None else sys.stdout
+    encoding = (getattr(target, "encoding", None) or "").lower()
+    return "utf" in encoding
+
+
+def format_banner(palette: Palette, use_unicode: bool = True) -> str:
+    """Render the styled gradient banner."""
+    raw = BANNER_UNICODE if use_unicode else BANNER_ASCII
+    lines = raw.splitlines()
+    if not palette.enabled:
+        return "\n".join(lines)
+    colored: list[str] = []
+    for idx, line in enumerate(lines):
+        code = _BANNER_GRADIENT[min(idx, len(_BANNER_GRADIENT) - 1)]
+        colored.append(f"\033[1;{code}m{line}\033[0m")
+    return "\n".join(colored)
 
 
 class Palette:
@@ -106,7 +149,13 @@ def _format_ms(value: Optional[float]) -> str:
     return f"{value:.1f}"
 
 
-def _build_rtt_bar(avg_ms: Optional[float], scale_ms: float, width: int = 10) -> str:
+def _build_rtt_bar(avg_ms: Optional[float], scale_ms: float, width: int = 10, use_unicode: bool = True) -> str:
+    if use_unicode:
+        if avg_ms is None or scale_ms <= 0:
+            return "·" * width
+        ratio = max(0.0, min(1.0, avg_ms / scale_ms))
+        filled = max(1, int(round(ratio * width))) if avg_ms > 0 else 0
+        return "█" * filled + "░" * (width - filled)
     if avg_ms is None or scale_ms <= 0:
         return "[" + "." * width + "]"
     ratio = max(0.0, min(1.0, avg_ms / scale_ms))
@@ -167,16 +216,20 @@ def format_result_table(
     result: IPResult,
     palette: Palette,
     show_map: bool = False,
+    use_unicode: Optional[bool] = None,
 ) -> str:
     """Render a single IPResult as an aligned key-value table."""
-    lines: list[str] = [palette.dim(SEPARATOR)]
+    unicode_ok = supports_unicode() if use_unicode is None else use_unicode
+    top_rule = f"╭{'─' * (TABLE_WIDTH - 2)}╮" if unicode_ok else SEPARATOR
+    bot_rule = f"╰{'─' * (TABLE_WIDTH - 2)}╯" if unicode_ok else SEPARATOR
+    lines: list[str] = [palette.dim(top_rule)]
 
     if not result.ok:
         header = f"Target      : {result.target}"
         lines.append(palette.bold(header))
         lines.append(palette.red("Status      : Error"))
         lines.append(palette.red(f"Message     : {result.error or 'Unknown error'}"))
-        lines.append(palette.dim(SEPARATOR))
+        lines.append(palette.dim(bot_rule))
         return "\n".join(lines)
 
     flags: list[str] = []
@@ -238,7 +291,7 @@ def format_result_table(
     if result.ip_scope and result.ip_scope != "public" and result.provider == "local":
         lines.append(palette.yellow("Note        : Non-public address; geolocation lookup skipped."))
 
-    lines.append(palette.dim(SEPARATOR))
+    lines.append(palette.dim(bot_rule))
     return "\n".join(lines)
 
 
@@ -247,14 +300,16 @@ def format_tables(
     palette: Palette,
     show_banner: bool = False,
     show_map: bool = False,
+    use_unicode: Optional[bool] = None,
 ) -> str:
     """Format one or more results as human-readable tables."""
+    unicode_ok = supports_unicode() if use_unicode is None else use_unicode
     parts: list[str] = []
     if show_banner:
-        parts.append(palette.cyan(BANNER))
-        parts.append(palette.dim(f"v{__version__}  |  Cross-platform IP geolocation & network lookup"))
+        parts.append(format_banner(palette, use_unicode=unicode_ok))
+        parts.append("")
     for result in results:
-        parts.append(format_result_table(result, palette=palette, show_map=show_map))
+        parts.append(format_result_table(result, palette=palette, show_map=show_map, use_unicode=unicode_ok))
     return "\n".join(parts) + "\n"
 
 
@@ -263,36 +318,39 @@ def format_trace_table(
     palette: Palette,
     show_banner: bool = False,
     show_map: bool = False,
+    use_unicode: Optional[bool] = None,
 ) -> str:
-    """Format a TraceResult as a colorized diagnostic table with RTT bars and summary."""
+    """Format a TraceResult as a sleek diagnostic table with RTT bars and summary."""
+    unicode_ok = supports_unicode() if use_unicode is None else use_unicode
+    top_rule = f"╭{'─' * (TRACE_WIDTH - 2)}╮" if unicode_ok else "=" * TRACE_WIDTH
+    mid_rule = f"├{'─' * (TRACE_WIDTH - 2)}┤" if unicode_ok else "-" * TRACE_WIDTH
+    bot_rule = f"╰{'─' * (TRACE_WIDTH - 2)}╯" if unicode_ok else "=" * TRACE_WIDTH
+    branch = "╰─▸" if unicode_ok else "+->"
+    arrow = " → " if unicode_ok else " -> "
+
     lines: list[str] = []
     if show_banner:
-        lines.append(palette.cyan(BANNER))
-        lines.append(palette.dim(f"v{__version__}  |  Next-gen parallel traceroute & path diagnostics"))
+        lines.append(format_banner(palette, use_unicode=unicode_ok))
+        lines.append("")
 
-    lines.append(palette.dim(TRACE_SEPARATOR))
+    lines.append(palette.dim(top_rule))
 
     if not result.ok:
-        lines.append(palette.bold(f"Target      : {result.target}"))
-        lines.append(palette.red("Status      : Error"))
-        lines.append(palette.red(f"Message     : {result.error}"))
-        lines.append(palette.dim(TRACE_SEPARATOR))
+        lines.append(palette.bold(f"  Target      : {result.target}"))
+        lines.append(palette.red("  Status      : Error"))
+        lines.append(palette.red(f"  Message     : {result.error}"))
+        lines.append(palette.dim(bot_rule))
         return "\n".join(lines) + "\n"
 
-    header_target = f"{result.target} ({result.resolved_ip})" if result.target != result.resolved_ip else result.target
-    family_label = f"IPv{result.ip_version}" if result.ip_version else "IP"
     lines.append(
-        f"{palette.bold('Trace to')} {palette.green(header_target)}  "
-        f"{palette.dim(f'[{family_label} | {result.method} | max {result.max_hops} hops | {result.rounds} round(s)]')}"
-    )
-    lines.append(palette.dim(TRACE_SEPARATOR))
-    lines.append(
-        palette.bold(
-            f"{'Hop':>3}  {'Host / IP':<34} {'Loss%':>6} {'Snt':>3} "
-            f"{'Avg':>5} {'Min':>5} {'Max':>5} {'Jit':>5}  {'RTT':<12} {'Network / Location'}"
+        palette.cyan(
+            palette.bold(
+                f"  {'HOP':>3}  {'HOST / IP':<34} {'LOSS':>6} {'SNT':>3} "
+                f"{'AVG':>5} {'MIN':>5} {'MAX':>5} {'JIT':>5}  {'LATENCY':<10}  {'NETWORK / LOCATION'}"
+            )
         )
     )
-    lines.append(palette.dim("-" * len(TRACE_SEPARATOR)))
+    lines.append(palette.dim(mid_rule))
 
     avg_values = [h.avg_ms for h in result.hops if h.avg_ms is not None]
     scale_ms = max(avg_values) if avg_values else 100.0
@@ -318,7 +376,7 @@ def format_trace_table(
         min_text = f"{_format_ms(hop.min_ms):>5}"
         max_text = f"{_format_ms(hop.max_ms):>5}"
         jit_text = f"{_format_ms(hop.jitter_ms):>5}"
-        bar_text = _build_rtt_bar(hop.avg_ms, scale_ms)
+        bar_text = _build_rtt_bar(hop.avg_ms, scale_ms, width=10, use_unicode=unicode_ok)
         info_text = _format_hop_info(hop)
 
         if "loop" in hop.anomalies or "spike" in hop.anomalies:
@@ -329,16 +387,16 @@ def format_trace_table(
             info_text = palette.dim(info_text)
 
         lines.append(
-            f"{hop.ttl:>3}  {host_col} {_color_loss(hop.loss_pct, loss_text, palette)} {hop.sent:>3} "
+            f"  {palette.dim(f'{hop.ttl:>3}')}  {host_col} {_color_loss(hop.loss_pct, loss_text, palette)} {hop.sent:>3} "
             f"{_color_rtt(hop.avg_ms, avg_text, palette)} {min_text} {max_text} {jit_text}  "
-            f"{_color_rtt(hop.avg_ms, bar_text, palette)} {info_text}"
+            f"{_color_rtt(hop.avg_ms, bar_text, palette)}  {info_text}"
         )
 
         # Show secondary ECMP router IPs cleanly underneath.
         for alt_ip in hop.ips[1:]:
-            lines.append(f"     {palette.dim(f'+-> {alt_ip} (alt path)')}")
+            lines.append(f"       {palette.dim(f'{branch} {alt_ip} (alt path)')}")
 
-    lines.append(palette.dim("-" * len(TRACE_SEPARATOR)))
+    lines.append(palette.dim(mid_rule))
 
     # Summary footer
     if result.reached:
@@ -351,33 +409,33 @@ def format_trace_table(
     else:
         status_text = palette.red(f"Destination not reached within {len(result.hops)} hop(s)")
 
-    lines.append(f"{palette.bold('Summary')}     : {status_text}  |  elapsed {result.elapsed_ms / 1000.0:.2f}s")
+    lines.append(f"  {palette.bold('Summary')}     : {status_text}  {palette.dim('|')}  elapsed {result.elapsed_ms / 1000.0:.2f}s")
 
     if result.countries:
-        lines.append(f"{palette.bold('Countries')}   : {' -> '.join(result.countries)}")
+        lines.append(f"  {palette.bold('Countries')}   : {palette.cyan(arrow.join(result.countries))}")
     if result.asns:
-        lines.append(f"{palette.bold('Networks')}    : {len(result.asns)} ASN(s) ({', '.join(result.asns[:5])})")
+        lines.append(f"  {palette.bold('Networks')}    : {len(result.asns)} ASN(s) ({', '.join(result.asns[:5])})")
     if result.bottleneck_ttl is not None:
-        lines.append(palette.yellow(f"Bottleneck  : Hop {result.bottleneck_ttl} showed the largest latency spike"))
+        lines.append(palette.yellow(f"  Bottleneck  : Hop {result.bottleneck_ttl} showed the largest latency spike"))
     if result.loops:
         loop_desc = ", ".join(f"{item['ip']} at hops {item['ttls']}" for item in result.loops)
-        lines.append(palette.red(f"Loop alert  : {loop_desc}"))
+        lines.append(palette.red(f"  Loop alert  : {loop_desc}"))
     if result.tcp_check is not None:
         if result.tcp_check.reachable and result.reached:
             lines.append(
-                f"{palette.bold('TCP check')}   : {palette.green(f'Port {result.tcp_check.port} reachable ({result.tcp_check.rtt_ms:.1f} ms)')}"
+                f"  {palette.bold('TCP check')}   : {palette.green(f'Port {result.tcp_check.port} reachable ({result.tcp_check.rtt_ms:.1f} ms)')}"
             )
         elif not result.tcp_check.reachable:
             lines.append(
-                palette.dim(f"TCP check   : Port {result.tcp_check.port} unreachable ({result.tcp_check.error or 'failed'})")
+                palette.dim(f"  TCP check   : Port {result.tcp_check.port} unreachable ({result.tcp_check.error or 'failed'})")
             )
 
     if show_map:
         dest_hop = next((h for h in reversed(result.hops) if h.geo and h.geo.map_url), None)
         if dest_hop and dest_hop.geo and dest_hop.geo.map_url:
-            lines.append(f"{palette.bold('Dest Map')}    : {palette.cyan(dest_hop.geo.map_url)}")
+            lines.append(f"  {palette.bold('Dest Map')}    : {palette.cyan(dest_hop.geo.map_url)}")
 
-    lines.append(palette.dim(TRACE_SEPARATOR))
+    lines.append(palette.dim(bot_rule))
     return "\n".join(lines) + "\n"
 
 

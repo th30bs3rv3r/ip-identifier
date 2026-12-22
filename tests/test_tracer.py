@@ -283,12 +283,20 @@ class TestTraceFormattingAndCLI(unittest.TestCase):
 
     def test_format_trace_table_json_csv(self) -> None:
         tr = self._sample_trace()
-        table = formatter.format_trace_table(tr, palette=formatter.Palette(enabled=False), show_banner=True, show_map=True)
+        table = formatter.format_trace_table(
+            tr,
+            palette=formatter.Palette(enabled=False),
+            show_banner=True,
+            show_map=True,
+            use_unicode=False,
+        )
         self.assertIn("ICMP blocked", table)
         self.assertIn("TCP/443 reachable", table)
         self.assertIn("+-> 198.51.100.2 (alt path)", table)
         self.assertIn("[SPIKE]", table)
         self.assertIn("openstreetmap.org", table)
+        self.assertNotIn("Next-gen parallel traceroute", table)
+        self.assertNotIn("Trace to ", table)
 
         payload = json.loads(formatter.format_trace_json(tr))
         self.assertEqual(payload["resolved_ip"], "93.184.216.34")

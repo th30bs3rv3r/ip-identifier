@@ -77,8 +77,11 @@ class TestModels(unittest.TestCase):
         self.assertEqual(models.classify_ip(ipaddress.ip_address("::1")), "loopback")
         self.assertEqual(models.classify_ip(ipaddress.ip_address("192.168.1.1")), "private")
         self.assertEqual(models.classify_ip(ipaddress.ip_address("169.254.1.1")), "link-local")
+        self.assertEqual(models.classify_ip(ipaddress.ip_address("100.64.0.1")), "cgnat")
         self.assertEqual(models.classify_ip(ipaddress.ip_address("224.0.0.1")), "multicast")
         self.assertEqual(models.classify_ip(ipaddress.ip_address("8.8.8.8")), "public")
+        self.assertFalse(models.is_public_ip("100.64.0.1"))
+        self.assertTrue(models.is_public_ip("8.8.8.8"))
 
     def test_format_utc_offset(self) -> None:
         self.assertEqual(models.format_utc_offset(19800), "UTC+05:30")
@@ -121,6 +124,47 @@ class TestProviders(unittest.TestCase):
         self.assertEqual(query_ip, "93.184.216.34")
         self.assertEqual(hostname, "example.com")
         self.assertEqual(ip_obj.version, 4)
+
+    def test_resolve_target_url_and_family(self) -> None:
+        fake_infos = [
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:2800:220:1:248:1893:25c8:1946", 0, 0, 0)),
+        ]
+        with mock.patch("socket.getaddrinfo", return_value=fake_infos) as mocked:
+            query_ip, hostname, ip_obj = providers.resolve_target("https://example.com:8443/path", family=socket.AF_INET6)
+        self.assertEqual(hostname, "example.com")
+        self.assertEqual(ip_obj.version, 6)
+        self.assertEqual(query_ip, "2606:2800:220:1:248:1893:25c8:1946")
+        self.assertEqual(mocked.call_args.kwargs["family"], socket.AF_INET6)
+
+        with self.assertRaises(providers.ProviderError):
+            providers.resolve_target("8.8.8.8", family=socket.AF_INET6)
+
+    def test_lookup_batch_and_enrich_fallback(self) -> None:
+        calls: list[int] = []
+
+        def fake_batch(url: str, body: list[dict[str, str]], timeout: float) -> list[dict]:
+            calls.append(len(body))
+            return [{**SAMPLE_IP_API, "query": item["query"]} for item in body]
+
+        # Generate 105 public IPs to verify chunking at 100.
+        ips = [f"8.8.{i // 256}.{i % 256}" for i in range(1, 106)]
+        ips.extend(["192.168.1.1", "100.64.0.1"])  # ignored offline
+        batch_res = providers.lookup_batch_ip_api(ips, batch_fetcher=fake_batch)
+        self.assertEqual(calls, [100, 5])
+        self.assertEqual(len(batch_res), 105)
+
+        def fail_batch(url: str, body: list[dict[str, str]], timeout: float) -> list[dict]:
+            raise providers.ProviderError("batch unavailable")
+
+        enriched = providers.enrich_ips(
+            ["1.1.1.1", "192.168.1.1"],
+            provider="auto",
+            batch_fetcher=fail_batch,
+            fetcher=lambda u, t: SAMPLE_IPWHO,
+        )
+        self.assertIn("1.1.1.1", enriched)
+        self.assertEqual(enriched["1.1.1.1"].provider, "ipwho")
+        self.assertNotIn("192.168.1.1", enriched)
 
     def test_resolve_target_failure(self) -> None:
         with mock.patch("socket.getaddrinfo", side_effect=socket.gaierror("not found")):

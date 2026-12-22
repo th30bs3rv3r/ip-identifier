@@ -66,80 +66,144 @@ from .tracer import (
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ip-identifier",
+        usage="ip-identifier [OPTIONS] [TARGET ...]  |  ip-identifier <COMMAND> [ARGS ...]",
         description=(
-            "Cross-platform IPv4/IPv6 geolocation and network diagnostics toolkit. "
-            "Run with no targets (or 'me') to inspect your own public IP. "
-            "Subcommands: trace, ping, dns, tls."
+            "Cross-platform IPv4/IPv6 geolocation and network diagnostics toolkit\n"
+            "(Windows, Linux, macOS, Termux — zero runtime dependencies).\n\n"
+            "Run with no targets (or 'me') to inspect your own public IP.\n"
+            "Pass a subcommand (trace, ping, dns, tls) for deeper network diagnostics."
         ),
         epilog=(
+            "Commands & Aliases:\n"
+            "  trace   (alias: ip-trace)                 Parallel, GeoIP/ASN-enriched traceroute\n"
+            "  ping    (aliases: -ping, --ping, ip-ping) Parallel multi-target ICMP/TCP ping\n"
+            "  dns     (alias: ip-dns)                   DNS client (UDP/TCP), DoH, PTR & propagation\n"
+            "  tls     (alias: ip-tls)                   TLS handshake, cert expiry & protocol audit\n"
+            "\n"
+            "Subcommand Key Flags (run 'ip-identifier <cmd> --help' for all options):\n"
+            "  trace : -m/--max-hops N  -q/--queries N  -w/--timeout S  --workers N\n"
+            "          -4 | -6  -n/--no-dns  --no-geo  --tcp-port PORT  --no-tcp-check\n"
+            "          --watch [--count N] [--interval S]  --map  --json | --csv  -o PATH\n"
+            "  ping  : -c/-n/--count N  -t/--watch (until Ctrl+C)  -i/--interval S\n"
+            "          -w/--timeout S  -4 | -6  --tcp [--port PORT]  --no-geo\n"
+            "          --json | --csv  -o PATH\n"
+            "  dns   : [TYPE] (A, AAAA, MX, NS, TXT, CNAME, SOA, PTR, CAA, SRV, ALL)\n"
+            "          -s/--server IP  @IP  --doh [--doh-url URL]  --compare\n"
+            "          -w/--timeout S  --json | --csv  -o PATH\n"
+            "  tls   : -p/--port PORT  -w/--timeout S  -4 | -6  --warn-days DAYS\n"
+            "          --strict  --protocols  --save-pem PATH  --no-geo  --json | --csv\n"
+            "\n"
             "Examples:\n"
-            "  ip-identifier 8.8.8.8\n"
-            "  ip-identifier trace 8.8.8.8 --map\n"
-            "  ip-identifier ping 8.8.8.8 1.1.1.1 -c 4\n"
-            "  ip-identifier dns example.com --compare\n"
-            "  ip-identifier tls example.com --protocols\n"
+            "  [Lookup]\n"
+            "    ip-identifier                           Look up your own public IP\n"
+            "    ip-identifier 8.8.8.8                   IPv4 geolocation & ISP/ASN info\n"
+            "    ip-identifier 2001:4860:4860::8888      IPv6 geolocation lookup\n"
+            "    ip-identifier https://example.com/path  Extract domain, resolve & look up\n"
+            "    ip-identifier -f targets.txt --csv -o out.csv\n"
+            "    echo 8.8.8.8 | ip-identifier -f - --json\n"
+            "    ip-identifier --https --map 1.1.1.1     Use HTTPS provider + map link\n"
+            "\n"
+            "  [Traceroute]\n"
+            "    ip-identifier trace 8.8.8.8 --map       Parallel GeoIP-enriched trace\n"
+            "    ip-trace -6 2001:4860:4860::8888        Force IPv6 trace\n"
+            "    ip-trace --tcp-port 443 example.com     Trace + verify TCP/443 reachability\n"
+            "    ip-trace --watch --count 5 1.1.1.1      MTR-style continuous trace\n"
+            "\n"
+            "  [Ping]\n"
+            "    ip-identifier ping 8.8.8.8 1.1.1.1      Parallel multi-target ICMP ping\n"
+            "    ip-identifier -ping -t 8.8.8.8          Ping continuously until Ctrl+C\n"
+            "    ip-identifier -ping -4 google.com       Resolve IPv4 & ping over IPv4\n"
+            "    ip-identifier -ping -6 google.com       Resolve IPv6 & ping over IPv6\n"
+            "    ip-ping example.com --tcp --port 443    TCP connect ping fallback\n"
+            "\n"
+            "  [DNS]\n"
+            "    ip-identifier dns example.com           Query A records\n"
+            "    ip-identifier dns google.com MX @1.1.1.1\n"
+            "    ip-identifier dns example.com ALL       Query all common record types\n"
+            "    ip-identifier dns example.com --compare Check propagation across 4 resolvers\n"
+            "    ip-identifier dns example.com --doh --doh-url https://dns.google/resolve\n"
+            "    ip-identifier dns 8.8.8.8               Auto reverse PTR lookup\n"
+            "\n"
+            "  [TLS]\n"
+            "    ip-identifier tls github.com            Inspect cert, expiry & timings\n"
+            "    ip-tls example.com --protocols          Audit TLSv1.0/1.1/1.2/1.3 support\n"
+            "    ip-tls example.com --strict --warn-days 30\n"
+            "    ip-tls github.com --save-pem cert.pem   Save leaf cert as PEM\n"
+            "\n"
+            "Environment Variables:\n"
+            "  NO_COLOR    Disable ANSI color output when set to any non-empty value\n"
+            "\n"
+            "Exit Codes:\n"
+            "  0  All lookups/probes succeeded (or valid/non-strict TLS cert)\n"
+            "  1  One or more lookups/probes failed, or TLS verification/expiry error\n"
+            "  2  Invalid CLI usage or file I/O error\n"
+            "\n"
+            "Run 'ip-identifier <command> --help' for complete options of any subcommand."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument(
+    input_group = parser.add_argument_group("Lookup Target Options")
+    input_group.add_argument(
         "targets",
         nargs="*",
         help="IP address(es), domain name(s), URL(s), or 'me' for self-lookup.",
     )
-    parser.add_argument(
+    input_group.add_argument(
         "-f",
         "--file",
         dest="input_file",
         metavar="PATH",
         help="Read targets from a file (one per line, # comments ignored; use '-' for stdin).",
     )
-    parser.add_argument(
+    provider_group = parser.add_argument_group("Provider & Network Options")
+    provider_group.add_argument(
         "--provider",
         choices=VALID_PROVIDERS,
         default="auto",
-        help="Geolocation provider (default: auto -> tries ip-api, falls back to ipwho).",
+        help="Geolocation provider: auto (ip-api -> ipwho), ip-api, or ipwho (default: auto).",
     )
-    parser.add_argument(
+    provider_group.add_argument(
         "--https",
         action="store_true",
-        help="Shortcut for --provider ipwho (uses HTTPS with no API key).",
+        help="Shortcut for --provider ipwho (encrypted HTTPS, no API key required).",
     )
-    output_group = parser.add_mutually_exclusive_group()
-    output_group.add_argument(
-        "--json",
-        action="store_true",
-        help="Output results as JSON.",
-    )
-    output_group.add_argument(
-        "--csv",
-        action="store_true",
-        help="Output results as CSV.",
-    )
-    parser.add_argument(
-        "-o",
-        "--output",
-        dest="output_file",
-        metavar="PATH",
-        help="Write formatted output to a file instead of stdout.",
-    )
-    parser.add_argument(
-        "--map",
-        action="store_true",
-        help="Include an OpenStreetMap URL in table output.",
-    )
-    parser.add_argument(
+    provider_group.add_argument(
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT,
         metavar="SECONDS",
         help=f"HTTP request timeout in seconds (default: {DEFAULT_TIMEOUT:g}).",
     )
-    parser.add_argument(
+    output_section = parser.add_argument_group("Output Options")
+    output_group = output_section.add_mutually_exclusive_group()
+    output_group.add_argument(
+        "--json",
+        action="store_true",
+        help="Output results as JSON (object for 1 target, array for multiple).",
+    )
+    output_group.add_argument(
+        "--csv",
+        action="store_true",
+        help="Output results as CSV with headers.",
+    )
+    output_section.add_argument(
+        "-o",
+        "--output",
+        dest="output_file",
+        metavar="PATH",
+        help="Write formatted output to a file instead of stdout (disables banner/color).",
+    )
+    output_section.add_argument(
+        "--map",
+        action="store_true",
+        help="Include an OpenStreetMap URL in table output.",
+    )
+    output_section.add_argument(
         "--no-banner",
         action="store_true",
-        help="Hide the ASCII banner in table output.",
+        help="Hide the ASCII banner in interactive table output.",
     )
-    parser.add_argument(
+    output_section.add_argument(
         "--no-color",
         action="store_true",
         help="Disable ANSI colors (also respects the NO_COLOR environment variable).",

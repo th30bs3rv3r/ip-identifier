@@ -241,7 +241,7 @@ class TestFormatter(unittest.TestCase):
         self.assertIn("Longitude   : -77.500000", text)
         self.assertIn("Hosting/DC", text)
         self.assertIn("openstreetmap.org", text)
-        self.assertTrue("██╗" in text or "___ ____" in text)
+        self.assertIn("___ ____", text)
 
     def test_error_table_output(self) -> None:
         err = models.IPResult(target="bad.host", status="error", error="Could not resolve")

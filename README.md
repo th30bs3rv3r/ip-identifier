@@ -61,9 +61,12 @@ ip-trace --watch --count 5 --interval 0.5 1.1.1.1
 ip-trace --json 8.8.8.8 -o trace.json
 ```
 
-### Ping (`ping` / `ip-ping`)
+### Ping (`ping` / `-ping` / `ip-ping`)
 ```bash
 ip-ping 8.8.8.8 1.1.1.1 example.com
+ip-identifier -ping -t 8.8.8.8          # ping until Ctrl+C
+ip-identifier -ping -4 google.com       # resolve & ping over IPv4
+ip-identifier -ping -6 google.com       # resolve & ping over IPv6
 ip-ping example.com --tcp --port 443 -c 5
 ip-ping -t --interval 1.0 1.1.1.1
 ip-ping --json 8.8.8.8 -c 3

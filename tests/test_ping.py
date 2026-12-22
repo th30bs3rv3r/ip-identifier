@@ -147,6 +147,20 @@ class TestPingFormatterAndCLI(unittest.TestCase):
         with mock.patch("ip_identifier.cli.ping_targets", return_value=[fail]), mock.patch("sys.stdout", stdout):
             self.assertEqual(cli.ping_main(["--json", "bad"]), 1)
 
+    def test_cli_dash_ping_alias_and_flags(self) -> None:
+        ok = models.PingTargetResult(target="google.com", resolved_ip="2404:6800:4013:c00::8b", method="win-icmpv6", sent=2, received=2, loss_pct=0.0, avg_ms=10.0)
+        stdout = io.StringIO()
+        with mock.patch("ip_identifier.cli.watch_ping", return_value=[ok]) as watch_mock, mock.patch("sys.stdout", stdout):
+            self.assertEqual(cli.main(["-ping", "-t", "-6", "google.com"]), 0)
+        self.assertIsNone(watch_mock.call_args.kwargs["count"])
+        self.assertEqual(watch_mock.call_args.kwargs["family"], __import__("socket").AF_INET6)
+        self.assertIn("2404:6800:4013:c00::8b", stdout.getvalue())
+
+        stdout = io.StringIO()
+        with mock.patch("ip_identifier.cli.ping_targets", return_value=[ok]) as ping_mock, mock.patch("sys.stdout", stdout):
+            self.assertEqual(cli.main(["-ping", "-4", "google.com"]), 0)
+        self.assertEqual(ping_mock.call_args.kwargs["family"], __import__("socket").AF_INET)
+
 
 if __name__ == "__main__":
     unittest.main()

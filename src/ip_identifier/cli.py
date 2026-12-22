@@ -846,7 +846,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         cmd = raw_argv[0]
         if cmd == "trace":
             return trace_main(raw_argv[1:], prog="ip-identifier trace")
-        if cmd == "ping":
+        if cmd in ("ping", "-ping", "--ping"):
             return ping_main(raw_argv[1:], prog="ip-identifier ping")
         if cmd == "dns":
             return dns_main(raw_argv[1:], prog="ip-identifier dns")

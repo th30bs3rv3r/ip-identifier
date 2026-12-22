@@ -442,12 +442,14 @@ def format_ping_table(
     if show_banner:
         lines.append(palette.cyan(BANNER))
 
-    sep = "=" * 108
-    sub = "-" * 108
+    ip_width = min(39, max(16, max((len(r.resolved_ip or "") for r in results), default=16)))
+    total_width = max(108, 92 + ip_width)
+    sep = "=" * total_width
+    sub = "-" * total_width
     lines.append(palette.dim(sep))
     lines.append(
         palette.bold(
-            f"{'Target':<24} {'IP':<16} {'Loss%':>6} {'S/R':>7} "
+            f"{'Target':<24} {'IP':<{ip_width}} {'Loss%':>6} {'S/R':>7} "
             f"{'Avg':>5} {'Min':>5} {'Max':>5} {'Jit':>5} {'p95':>5}  {'RTT':<12} {'Network / Location'}"
         )
     )
@@ -459,12 +461,12 @@ def format_ping_table(
     for res in results:
         target_text = res.target if len(res.target) <= 24 else res.target[:21] + "..."
         ip_text = res.resolved_ip or "-"
-        if len(ip_text) > 16:
-            ip_text = ip_text[:13] + "..."
+        if len(ip_text) > ip_width:
+            ip_text = ip_text[: ip_width - 3] + "..."
 
         if res.error is not None:
             lines.append(
-                f"{target_text:<24} {ip_text:<16} {palette.red('ERROR'):>6} {'-':>7} "
+                f"{target_text:<24} {ip_text:<{ip_width}} {palette.red('ERROR'):>6} {'-':>7} "
                 f"{'-':>5} {'-':>5} {'-':>5} {'-':>5} {'-':>5}  {palette.dim('[..........]')} {palette.red(res.error)}"
             )
             continue
@@ -474,7 +476,7 @@ def format_ping_table(
         bar_text = _build_rtt_bar(res.avg_ms, scale_ms)
         info_text = _format_location_short(res.geo)
         lines.append(
-            f"{target_text:<24} {ip_text:<16} {_color_loss(res.loss_pct, loss_text, palette)} {sr_text:>7} "
+            f"{target_text:<24} {ip_text:<{ip_width}} {_color_loss(res.loss_pct, loss_text, palette)} {sr_text:>7} "
             f"{_color_rtt(res.avg_ms, f'{_format_ms(res.avg_ms):>5}', palette)} "
             f"{_format_ms(res.min_ms):>5} {_format_ms(res.max_ms):>5} "
             f"{_format_ms(res.jitter_ms):>5} {_format_ms(res.p95_ms):>5}  "

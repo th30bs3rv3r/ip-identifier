@@ -11,7 +11,19 @@ import sys
 from typing import Optional, Sequence, TextIO
 
 from . import __version__
-from .models import CSV_FIELDS, TRACE_CSV_FIELDS, HopResult, IPResult, TraceResult
+from .models import (
+    CSV_FIELDS,
+    DNS_CSV_FIELDS,
+    PING_CSV_FIELDS,
+    TLS_CSV_FIELDS,
+    TRACE_CSV_FIELDS,
+    DnsQueryResult,
+    HopResult,
+    IPResult,
+    PingTargetResult,
+    TlsResult,
+    TraceResult,
+)
 
 BANNER = r"""
  ___ ____     ___ ____  _____ _   _ _____ ___ _____ ___ _____ ____
@@ -401,6 +413,331 @@ def format_trace_csv(result: TraceResult) -> str:
     writer.writeheader()
     for row in result.to_csv_rows():
         writer.writerow(row)
+    return buffer.getvalue()
+
+
+def _format_location_short(geo: Optional[IPResult]) -> str:
+    if geo is None:
+        return ""
+    parts: list[str] = []
+    loc = ", ".join(b for b in (geo.city, geo.country_code or geo.country) if b)
+    if loc:
+        parts.append(loc)
+    net = geo.as_name or geo.asn or geo.isp
+    if geo.asn and geo.as_name and geo.asn.startswith("AS"):
+        net = f"{geo.asn.split()[0]} {geo.as_name}"
+    if net:
+        parts.append(net)
+    return " | ".join(parts)
+
+
+def format_ping_table(
+    results: Sequence[PingTargetResult],
+    palette: Palette,
+    show_banner: bool = False,
+    rounds: Optional[int] = None,
+) -> str:
+    """Format one or more PingTargetResult entries as an aligned table."""
+    lines: list[str] = []
+    if show_banner:
+        lines.append(palette.cyan(BANNER))
+
+    sep = "=" * 108
+    sub = "-" * 108
+    lines.append(palette.dim(sep))
+    lines.append(
+        palette.bold(
+            f"{'Target':<24} {'IP':<16} {'Loss%':>6} {'S/R':>7} "
+            f"{'Avg':>5} {'Min':>5} {'Max':>5} {'Jit':>5} {'p95':>5}  {'RTT':<12} {'Network / Location'}"
+        )
+    )
+    lines.append(palette.dim(sub))
+
+    avg_values = [r.avg_ms for r in results if r.avg_ms is not None]
+    scale_ms = max(max(avg_values) if avg_values else 100.0, 20.0)
+
+    for res in results:
+        target_text = res.target if len(res.target) <= 24 else res.target[:21] + "..."
+        ip_text = res.resolved_ip or "-"
+        if len(ip_text) > 16:
+            ip_text = ip_text[:13] + "..."
+
+        if res.error is not None:
+            lines.append(
+                f"{target_text:<24} {ip_text:<16} {palette.red('ERROR'):>6} {'-':>7} "
+                f"{'-':>5} {'-':>5} {'-':>5} {'-':>5} {'-':>5}  {palette.dim('[..........]')} {palette.red(res.error)}"
+            )
+            continue
+
+        sr_text = f"{res.sent}/{res.received}"
+        loss_text = f"{res.loss_pct:5.1f}%"
+        bar_text = _build_rtt_bar(res.avg_ms, scale_ms)
+        info_text = _format_location_short(res.geo)
+        lines.append(
+            f"{target_text:<24} {ip_text:<16} {_color_loss(res.loss_pct, loss_text, palette)} {sr_text:>7} "
+            f"{_color_rtt(res.avg_ms, f'{_format_ms(res.avg_ms):>5}', palette)} "
+            f"{_format_ms(res.min_ms):>5} {_format_ms(res.max_ms):>5} "
+            f"{_format_ms(res.jitter_ms):>5} {_format_ms(res.p95_ms):>5}  "
+            f"{_color_rtt(res.avg_ms, bar_text, palette)} {info_text}"
+        )
+
+    lines.append(palette.dim(sub))
+    reached = sum(1 for r in results if r.ok)
+    methods = ", ".join(dict.fromkeys(r.method for r in results if r.method != "unknown")) or "none"
+    round_info = f"  |  {rounds} round(s)" if rounds is not None else ""
+    lines.append(
+        f"{palette.bold('Summary')}     : {reached}/{len(results)} target(s) reachable  |  method: {methods}{round_info}"
+    )
+    lines.append(palette.dim(sep))
+    return "\n".join(lines) + "\n"
+
+
+def format_ping_json(results: Sequence[PingTargetResult]) -> str:
+    payload = results[0].to_dict() if len(results) == 1 else [r.to_dict() for r in results]
+    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+
+
+def format_ping_csv(results: Sequence[PingTargetResult]) -> str:
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=PING_CSV_FIELDS, lineterminator="\n")
+    writer.writeheader()
+    for res in results:
+        writer.writerow(res.to_csv_row())
+    return buffer.getvalue()
+
+
+def format_dns_table(result: DnsQueryResult, palette: Palette, show_banner: bool = False) -> str:
+    """Format a DnsQueryResult as an aligned record table."""
+    lines: list[str] = []
+    if show_banner:
+        lines.append(palette.cyan(BANNER))
+
+    sep = "=" * 92
+    sub = "-" * 92
+    lines.append(palette.dim(sep))
+
+    rcode_colored = palette.green(result.rcode) if result.rcode == "NOERROR" else palette.red(result.rcode)
+    aa_flag = " [AA]" if result.authoritative else ""
+    lines.append(
+        f"{palette.bold('DNS')} {palette.cyan(result.query)} ({result.rtype})  |  "
+        f"{result.server} [{result.transport.upper()}]{aa_flag}  |  "
+        f"{rcode_colored}  |  {result.elapsed_ms:.1f} ms"
+    )
+    lines.append(palette.dim(sub))
+
+    if result.error:
+        lines.append(palette.red(f"Error: {result.error}"))
+        lines.append(palette.dim(sep))
+        return "\n".join(lines) + "\n"
+
+    if not result.records:
+        lines.append(palette.dim(f"(no {result.rtype} records returned)"))
+        lines.append(palette.dim(sep))
+        return "\n".join(lines) + "\n"
+
+    lines.append(palette.bold(f"{'Name':<30} {'TTL':>7} {'Type':<7} {'Value'}"))
+    lines.append(palette.dim(sub))
+    for rec in result.records:
+        name = rec.name if len(rec.name) <= 30 else rec.name[:27] + "..."
+        val = f"{rec.priority} {rec.value}" if rec.priority is not None else rec.value
+        lines.append(f"{name:<30} {rec.ttl:>7} {palette.cyan(f'{rec.rtype:<7}')} {val}")
+
+    lines.append(palette.dim(sub))
+    lines.append(f"{palette.bold('Records')}     : {len(result.records)}")
+    lines.append(palette.dim(sep))
+    return "\n".join(lines) + "\n"
+
+
+def format_dns_compare_table(
+    results: Sequence[DnsQueryResult],
+    consistent: bool,
+    palette: Palette,
+    show_banner: bool = False,
+) -> str:
+    """Format multi-resolver DNS propagation comparison."""
+    lines: list[str] = []
+    if show_banner:
+        lines.append(palette.cyan(BANNER))
+
+    sep = "=" * 96
+    sub = "-" * 96
+    lines.append(palette.dim(sep))
+    if results:
+        lines.append(
+            f"{palette.bold('DNS Compare')} {palette.cyan(results[0].query)} ({results[0].rtype})  |  "
+            f"{len(results)} resolvers"
+        )
+    lines.append(palette.dim(sub))
+    lines.append(palette.bold(f"{'Resolver':<14} {'Server':<16} {'Status':<10} {'Time':>7}  {'Answers'}"))
+    lines.append(palette.dim(sub))
+
+    for res in results:
+        label = res.resolver_label or "-"
+        status = res.rcode if res.error is None else "ERROR"
+        status_col = palette.green(f"{status:<10}") if status == "NOERROR" else palette.red(f"{status:<10}")
+        if res.error:
+            answers_text = palette.red(res.error)
+        elif not res.records:
+            answers_text = palette.dim("(none)")
+        else:
+            answers_text = ", ".join(
+                f"{r.priority} {r.value}" if r.priority is not None else r.value
+                for r in res.records
+            )
+        lines.append(f"{label:<14} {res.server:<16} {status_col} {f'{res.elapsed_ms:.1f}ms':>7}  {answers_text}")
+
+    lines.append(palette.dim(sub))
+    verdict = (
+        palette.green("CONSISTENT (all responding resolvers match)")
+        if consistent
+        else palette.yellow("DIVERGENT (resolvers returned different answers)")
+    )
+    lines.append(f"{palette.bold('Propagation')} : {verdict}")
+    lines.append(palette.dim(sep))
+    return "\n".join(lines) + "\n"
+
+
+def format_dns_json(results: Sequence[DnsQueryResult], consistent: Optional[bool] = None) -> str:
+    if len(results) == 1 and consistent is None:
+        return json.dumps(results[0].to_dict(), indent=2, ensure_ascii=False) + "\n"
+    payload = {
+        "consistent": consistent,
+        "results": [r.to_dict() for r in results],
+    }
+    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+
+
+def format_dns_csv(results: Sequence[DnsQueryResult]) -> str:
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=DNS_CSV_FIELDS, lineterminator="\n")
+    writer.writeheader()
+    for res in results:
+        for row in res.to_csv_rows():
+            writer.writerow(row)
+    return buffer.getvalue()
+
+
+def format_tls_table(
+    results: Sequence[TlsResult],
+    palette: Palette,
+    show_banner: bool = False,
+) -> str:
+    """Format one or more TlsResult entries as key-value inspection blocks."""
+    lines: list[str] = []
+    if show_banner:
+        lines.append(palette.cyan(BANNER))
+
+    def _kv(label: str, value: str) -> str:
+        return f"{palette.bold(f'{label:<13}')}: {value}"
+
+    sep = "=" * 84
+    for res in results:
+        lines.append(palette.dim(sep))
+        lines.append(_kv("Target", palette.cyan(f"{res.host}:{res.port}")))
+        if res.resolved_ip:
+            ip_line = res.resolved_ip
+            loc = _format_location_short(res.geo)
+            if loc:
+                ip_line = f"{ip_line} ({loc})"
+            lines.append(_kv("Resolved IP", ip_line))
+
+        if res.error:
+            lines.append(_kv("Status", palette.red("ERROR")))
+            lines.append(_kv("Message", palette.red(res.error)))
+            lines.append(palette.dim(sep))
+            continue
+
+        verify_text = (
+            palette.green("VERIFIED")
+            if res.verified
+            else palette.red(f"FAILED ({res.verify_error or 'verification error'})")
+        )
+        lines.append(_kv("Verification", verify_text))
+
+        if res.tls_version:
+            cipher_str = ""
+            if res.cipher_name:
+                cipher_str = f"  |  {res.cipher_name}"
+                if res.cipher_bits:
+                    cipher_str += f" ({res.cipher_bits}-bit)"
+            alpn_str = f"  |  ALPN: {res.alpn}" if res.alpn else ""
+            lines.append(_kv("Protocol", f"{res.tls_version}{cipher_str}{alpn_str}"))
+
+        timing = res.timing
+        t_parts: list[str] = []
+        if timing.dns_ms is not None:
+            t_parts.append(f"DNS {timing.dns_ms:.1f}ms")
+        if timing.tcp_ms is not None:
+            t_parts.append(f"TCP {timing.tcp_ms:.1f}ms")
+        if timing.tls_ms is not None:
+            t_parts.append(f"TLS {timing.tls_ms:.1f}ms")
+        if timing.total_ms is not None:
+            t_parts.append(f"Total {timing.total_ms:.1f}ms")
+        if t_parts:
+            lines.append(_kv("Timing", "  |  ".join(t_parts)))
+
+        if res.cert is not None:
+            cert = res.cert
+            if cert.subject_cn or cert.subject_org:
+                lines.append(_kv("Subject", _join_pair(cert.subject_cn, cert.subject_org) or ""))
+            if cert.issuer_cn or cert.issuer_org:
+                lines.append(_kv("Issuer", _join_pair(cert.issuer_cn, cert.issuer_org) or ""))
+            if cert.not_before:
+                lines.append(_kv("Valid From", cert.not_before))
+            if cert.not_after:
+                exp_label = cert.not_after
+                if cert.days_remaining is not None:
+                    if cert.days_remaining < 0:
+                        exp_label = palette.red(f"{cert.not_after} (EXPIRED {abs(cert.days_remaining)}d ago)")
+                    elif cert.status == "expiring":
+                        exp_label = palette.yellow(f"{cert.not_after} (EXPIRING in {cert.days_remaining}d)")
+                    else:
+                        exp_label = palette.green(f"{cert.not_after} ({cert.days_remaining}d remaining)")
+                lines.append(_kv("Expires", exp_label))
+            if cert.self_signed is not None:
+                ss_text = palette.yellow("Yes") if cert.self_signed else "No"
+                lines.append(_kv("Self-Signed", ss_text))
+            if cert.hostname_matched is not None:
+                hm_text = palette.green("Yes") if cert.hostname_matched else palette.red("No")
+                lines.append(_kv("Host Match", hm_text))
+            if cert.sans:
+                shown = cert.sans[:8]
+                san_text = ", ".join(shown)
+                if len(cert.sans) > 8:
+                    san_text += f" (+{len(cert.sans) - 8} more)"
+                lines.append(_kv("SANs", san_text))
+            if cert.serial_number:
+                lines.append(_kv("Serial", cert.serial_number))
+            if cert.sha256_fingerprint:
+                lines.append(_kv("SHA-256", cert.sha256_fingerprint))
+
+        if res.supported_protocols:
+            proto_parts: list[str] = []
+            for pname, ok in res.supported_protocols.items():
+                if ok and pname in ("TLSv1.0", "TLSv1.1"):
+                    proto_parts.append(palette.red(f"{pname}:YES(deprecated)"))
+                elif ok:
+                    proto_parts.append(palette.green(f"{pname}:YES"))
+                else:
+                    proto_parts.append(palette.dim(f"{pname}:no"))
+            lines.append(_kv("Protocols", "  ".join(proto_parts)))
+
+        lines.append(palette.dim(sep))
+
+    return "\n".join(lines) + "\n"
+
+
+def format_tls_json(results: Sequence[TlsResult]) -> str:
+    payload = results[0].to_dict() if len(results) == 1 else [r.to_dict() for r in results]
+    return json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+
+
+def format_tls_csv(results: Sequence[TlsResult]) -> str:
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=TLS_CSV_FIELDS, lineterminator="\n")
+    writer.writeheader()
+    for res in results:
+        writer.writerow(res.to_csv_row())
     return buffer.getvalue()
 
 

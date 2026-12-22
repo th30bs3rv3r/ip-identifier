@@ -140,7 +140,7 @@ class TestSystemParserAndTraceEngine(unittest.TestCase):
                 latitude=39.03,
                 longitude=-77.5,
             )
-        }), mock.patch("ip_identifier.tracer.resolve_reverse_dns_batch", return_value={"8.8.8.8": "dns.google"}):
+        }), mock.patch("ip_identifier.tracer.fast_reverse_dns_batch", return_value={"8.8.8.8": "dns.google"}):
             result = tracer.trace_target(
                 "8.8.8.8",
                 max_hops=10,

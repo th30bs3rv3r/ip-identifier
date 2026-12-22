@@ -10,18 +10,47 @@ import sys
 from typing import Optional, Sequence, TextIO
 
 from . import __version__
+from .dns_client import (
+    DEFAULT_DNS_TIMEOUT,
+    DEFAULT_DOH_URL,
+    VALID_DNS_TYPES,
+    compare_dns,
+    is_dns_consistent,
+    query_dns,
+    query_dns_all,
+    query_doh,
+)
 from .formatter import (
     Palette,
     format_csv,
+    format_dns_compare_table,
+    format_dns_csv,
+    format_dns_json,
+    format_dns_table,
     format_json,
+    format_ping_csv,
+    format_ping_json,
+    format_ping_table,
     format_tables,
+    format_tls_csv,
+    format_tls_json,
+    format_tls_table,
     format_trace_csv,
     format_trace_json,
     format_trace_table,
     supports_color,
 )
-from .models import IPResult, TraceResult
+from .models import IPResult, PingTargetResult, TraceResult
+from .pinger import (
+    DEFAULT_PING_COUNT,
+    DEFAULT_PING_INTERVAL,
+    DEFAULT_PING_TIMEOUT,
+    DEFAULT_TCP_PING_PORT,
+    ping_targets,
+    watch_ping,
+)
 from .providers import DEFAULT_TIMEOUT, VALID_PROVIDERS, lookup_target
+from .tls_inspector import DEFAULT_TLS_TIMEOUT, DEFAULT_WARN_DAYS, inspect_tls_targets
 from .tracer import (
     DEFAULT_MAX_HOPS,
     DEFAULT_PROBE_TIMEOUT,
@@ -38,19 +67,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ip-identifier",
         description=(
-            "Cross-platform IPv4/IPv6 geolocation and network information tool. "
+            "Cross-platform IPv4/IPv6 geolocation and network diagnostics toolkit. "
             "Run with no targets (or 'me') to inspect your own public IP. "
-            "Use 'ip-identifier trace <target>' (or 'ip-trace <target>') for parallel traceroute."
+            "Subcommands: trace, ping, dns, tls."
         ),
         epilog=(
             "Examples:\n"
             "  ip-identifier 8.8.8.8\n"
-            "  ip-identifier 2001:4860:4860::8888 example.com\n"
-            "  ip-identifier --https --map 1.1.1.1\n"
-            "  ip-identifier -f targets.txt --csv -o results.csv\n"
-            "  echo 8.8.8.8 | ip-identifier -f - --json\n"
             "  ip-identifier trace 8.8.8.8 --map\n"
-            "  ip-identifier trace example.com --watch --count 5\n"
+            "  ip-identifier ping 8.8.8.8 1.1.1.1 -c 4\n"
+            "  ip-identifier dns example.com --compare\n"
+            "  ip-identifier tls example.com --protocols\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -431,10 +458,400 @@ def trace_main(argv: Optional[Sequence[str]] = None, prog: str = "ip-trace") -> 
     return 0 if result.ok else 1
 
 
+def _write_or_print(rendered: str, output_file: Optional[str]) -> int:
+    if output_file:
+        try:
+            Path(output_file).write_text(rendered, encoding="utf-8")
+        except OSError as exc:
+            print(f"Error writing output file '{output_file}': {exc}", file=sys.stderr)
+            return 2
+        return 0
+    sys.stdout.write(rendered)
+    return 0
+
+
+def build_ping_parser(prog: str = "ip-identifier ping") -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Parallel multi-target ICMP/TCP ping with jitter, percentiles, and GeoIP info.",
+        epilog=(
+            "Examples:\n"
+            f"  {prog} 8.8.8.8 1.1.1.1\n"
+            f"  {prog} example.com --tcp --port 443 -c 5\n"
+            f"  {prog} --watch --interval 1.0 1.1.1.1\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("targets", nargs="+", help="One or more IPs, domains, or URLs.")
+    parser.add_argument(
+        "-c",
+        "-n",
+        "--count",
+        type=int,
+        default=DEFAULT_PING_COUNT,
+        metavar="N",
+        help=f"Number of probes per target (default: {DEFAULT_PING_COUNT}).",
+    )
+    parser.add_argument(
+        "-i",
+        "--interval",
+        type=float,
+        default=DEFAULT_PING_INTERVAL,
+        metavar="SECONDS",
+        help=f"Delay between probes in seconds (default: {DEFAULT_PING_INTERVAL:g}).",
+    )
+    parser.add_argument(
+        "-w",
+        "--timeout",
+        type=float,
+        default=DEFAULT_PING_TIMEOUT,
+        metavar="SECONDS",
+        help=f"Per-probe timeout in seconds (default: {DEFAULT_PING_TIMEOUT:g}).",
+    )
+    family_group = parser.add_mutually_exclusive_group()
+    family_group.add_argument("-4", dest="ipv4_only", action="store_true", help="Force IPv4.")
+    family_group.add_argument("-6", dest="ipv6_only", action="store_true", help="Force IPv6.")
+    parser.add_argument("--tcp", action="store_true", help="Use TCP connect probes instead of ICMP.")
+    parser.add_argument(
+        "-p",
+        "--port",
+        type=int,
+        default=DEFAULT_TCP_PING_PORT,
+        metavar="PORT",
+        help=f"TCP port for --tcp mode (default: {DEFAULT_TCP_PING_PORT}).",
+    )
+    parser.add_argument(
+        "-t",
+        "--watch",
+        action="store_true",
+        help="Continuous ping mode until Ctrl+C (or -c rounds if passed explicitly).",
+    )
+    parser.add_argument("--no-geo", action="store_true", help="Skip GeoIP/ASN enrichment.")
+    parser.add_argument("--provider", choices=VALID_PROVIDERS, default="auto", help="GeoIP provider.")
+    parser.add_argument("--https", action="store_true", help="Shortcut for --provider ipwho.")
+    out = parser.add_mutually_exclusive_group()
+    out.add_argument("--json", action="store_true", help="Output results as JSON.")
+    out.add_argument("--csv", action="store_true", help="Output results as CSV.")
+    parser.add_argument("-o", "--output", dest="output_file", metavar="PATH", help="Write output to a file.")
+    parser.add_argument("--no-banner", action="store_true", help="Hide ASCII banner.")
+    parser.add_argument("--no-color", action="store_true", help="Disable ANSI colors.")
+    parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
+    return parser
+
+
+def ping_main(argv: Optional[Sequence[str]] = None, prog: str = "ip-ping") -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    explicit_count = any(a in ("-c", "-n", "--count") or a.startswith("--count=") for a in raw_argv)
+    parser = build_ping_parser(prog=prog)
+    args = parser.parse_args(raw_argv)
+
+    if args.count < 1:
+        parser.error("--count must be at least 1")
+    if args.interval < 0:
+        parser.error("--interval cannot be negative")
+    if args.timeout <= 0:
+        parser.error("--timeout must be greater than 0")
+    if not (1 <= args.port <= 65535):
+        parser.error("--port must be between 1 and 65535")
+
+    family: Optional[int] = socket.AF_INET if args.ipv4_only else (socket.AF_INET6 if args.ipv6_only else None)
+    tcp_port: Optional[int] = args.port if args.tcp else None
+    provider = "ipwho" if args.https else args.provider
+
+    is_file = bool(args.output_file)
+    is_tty = hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+    use_color = False if (is_file or args.json or args.csv) else supports_color(sys.stdout, args.no_color)
+    show_banner = not args.no_banner and not is_file and not args.json and not args.csv and is_tty
+    palette = Palette(enabled=use_color)
+
+    if args.watch:
+        def _on_round(round_results: list[PingTargetResult], round_num: int) -> None:
+            if args.json or args.csv or is_file or not is_tty:
+                return
+            if use_color:
+                sys.stdout.write("\033[2J\033[H")
+            sys.stdout.write(format_ping_table(round_results, palette=palette, show_banner=show_banner, rounds=round_num))
+            sys.stdout.flush()
+
+        watch_count = args.count if explicit_count else None
+        results = watch_ping(
+            args.targets,
+            on_round=_on_round,
+            count=watch_count,
+            interval=args.interval,
+            timeout=args.timeout,
+            family=family,
+            tcp_port=tcp_port,
+            do_geo=not args.no_geo,
+            provider=provider,
+        )
+        if args.json:
+            rendered = format_ping_json(results)
+        elif args.csv:
+            rendered = format_ping_csv(results)
+        else:
+            rendered = format_ping_table(results, palette=palette, show_banner=show_banner)
+        if is_file or args.json or args.csv or not is_tty:
+            rc = _write_or_print(rendered, args.output_file)
+            if rc != 0:
+                return rc
+        return 0 if results and all(r.ok for r in results) else 1
+
+    results = ping_targets(
+        args.targets,
+        count=args.count,
+        interval=args.interval,
+        timeout=args.timeout,
+        family=family,
+        tcp_port=tcp_port,
+        do_geo=not args.no_geo,
+        provider=provider,
+    )
+    if args.json:
+        rendered = format_ping_json(results)
+    elif args.csv:
+        rendered = format_ping_csv(results)
+    else:
+        rendered = format_ping_table(results, palette=palette, show_banner=show_banner)
+
+    rc = _write_or_print(rendered, args.output_file)
+    if rc != 0:
+        return rc
+    return 0 if all(r.ok for r in results) else 1
+
+
+def build_dns_parser(prog: str = "ip-identifier dns") -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Zero-dependency DNS client (UDP/TCP), DoH, reverse PTR, and propagation checker.",
+        epilog=(
+            "Examples:\n"
+            f"  {prog} example.com\n"
+            f"  {prog} google.com MX @1.1.1.1\n"
+            f"  {prog} example.com ALL\n"
+            f"  {prog} example.com --compare\n"
+            f"  {prog} example.com --doh --json\n"
+            f"  {prog} 8.8.8.8\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("target", help="Domain name, URL, or IP address (auto-switches to PTR).")
+    parser.add_argument(
+        "rtype",
+        nargs="?",
+        default=None,
+        help=f"Record type ({', '.join(VALID_DNS_TYPES)}). Default: A (or PTR for IPs).",
+    )
+    parser.add_argument("-t", "--type", dest="opt_type", default=None, help="Explicit record type.")
+    parser.add_argument("-s", "--server", default=None, metavar="IP", help="Custom DNS server IP.")
+    parser.add_argument("--doh", action="store_true", help="Use DNS-over-HTTPS (JSON).")
+    parser.add_argument("--doh-url", default=DEFAULT_DOH_URL, metavar="URL", help=f"DoH endpoint (default: {DEFAULT_DOH_URL}).")
+    parser.add_argument("--compare", action="store_true", help="Compare answers across Cloudflare, Google, Quad9, and OpenDNS.")
+    parser.add_argument(
+        "-w",
+        "--timeout",
+        type=float,
+        default=DEFAULT_DNS_TIMEOUT,
+        metavar="SECONDS",
+        help=f"Query timeout in seconds (default: {DEFAULT_DNS_TIMEOUT:g}).",
+    )
+    out = parser.add_mutually_exclusive_group()
+    out.add_argument("--json", action="store_true", help="Output results as JSON.")
+    out.add_argument("--csv", action="store_true", help="Output records as CSV.")
+    parser.add_argument("-o", "--output", dest="output_file", metavar="PATH", help="Write output to a file.")
+    parser.add_argument("--no-banner", action="store_true", help="Hide ASCII banner.")
+    parser.add_argument("--no-color", action="store_true", help="Disable ANSI colors.")
+    parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
+    return parser
+
+
+def dns_main(argv: Optional[Sequence[str]] = None, prog: str = "ip-dns") -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # Support dig-style `@1.1.1.1` resolver tokens anywhere in argv.
+    at_server: Optional[str] = None
+    filtered_argv: list[str] = []
+    for token in raw_argv:
+        if token.startswith("@") and len(token) > 1:
+            at_server = token[1:]
+        else:
+            filtered_argv.append(token)
+
+    parser = build_dns_parser(prog=prog)
+    args = parser.parse_args(filtered_argv)
+
+    if args.timeout <= 0:
+        parser.error("--timeout must be greater than 0")
+
+    rtype = (args.opt_type or args.rtype or "A").upper()
+    if rtype not in VALID_DNS_TYPES:
+        parser.error(f"invalid record type '{rtype}' (choose from {', '.join(VALID_DNS_TYPES)})")
+
+    server = args.server or at_server
+    is_file = bool(args.output_file)
+    is_tty = hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+    use_color = False if (is_file or args.json or args.csv) else supports_color(sys.stdout, args.no_color)
+    show_banner = not args.no_banner and not is_file and not args.json and not args.csv and is_tty
+    palette = Palette(enabled=use_color)
+
+    if args.compare:
+        if rtype == "ALL":
+            parser.error("--compare requires a single record type (e.g. A, AAAA, MX, TXT)")
+        results = compare_dns(args.target, rtype=rtype, timeout=args.timeout)
+        consistent = is_dns_consistent(results)
+        if args.json:
+            rendered = format_dns_json(results, consistent=consistent)
+        elif args.csv:
+            rendered = format_dns_csv(results)
+        else:
+            rendered = format_dns_compare_table(results, consistent=consistent, palette=palette, show_banner=show_banner)
+        rc = _write_or_print(rendered, args.output_file)
+        if rc != 0:
+            return rc
+        return 0 if any(r.error is None for r in results) else 1
+
+    if rtype == "ALL":
+        result = query_dns_all(
+            args.target,
+            server=server,
+            timeout=args.timeout,
+            use_doh=args.doh,
+            doh_url=args.doh_url,
+        )
+    elif args.doh:
+        result = query_doh(args.target, rtype=rtype, endpoint=args.doh_url, timeout=args.timeout)
+    else:
+        result = query_dns(args.target, rtype=rtype, server=server, timeout=args.timeout)
+
+    if args.json:
+        rendered = format_dns_json([result])
+    elif args.csv:
+        rendered = format_dns_csv([result])
+    else:
+        rendered = format_dns_table(result, palette=palette, show_banner=show_banner)
+
+    rc = _write_or_print(rendered, args.output_file)
+    if rc != 0:
+        return rc
+    return 0 if result.error is None else 1
+
+
+def build_tls_parser(prog: str = "ip-identifier tls") -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Zero-dependency TLS & X.509 certificate inspector with timing and protocol checks.",
+        epilog=(
+            "Examples:\n"
+            f"  {prog} example.com\n"
+            f"  {prog} https://github.com example.com:443\n"
+            f"  {prog} example.com --protocols --json\n"
+            f"  {prog} example.com --save-pem cert.pem\n"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("targets", nargs="+", help="One or more hosts, host:port, or HTTPS URLs.")
+    parser.add_argument("-p", "--port", type=int, default=None, metavar="PORT", help="Override TLS port (default: 443).")
+    parser.add_argument(
+        "-w",
+        "--timeout",
+        type=float,
+        default=DEFAULT_TLS_TIMEOUT,
+        metavar="SECONDS",
+        help=f"Connection timeout in seconds (default: {DEFAULT_TLS_TIMEOUT:g}).",
+    )
+    family_group = parser.add_mutually_exclusive_group()
+    family_group.add_argument("-4", dest="ipv4_only", action="store_true", help="Force IPv4.")
+    family_group.add_argument("-6", dest="ipv6_only", action="store_true", help="Force IPv6.")
+    parser.add_argument(
+        "--warn-days",
+        type=int,
+        default=DEFAULT_WARN_DAYS,
+        metavar="DAYS",
+        help=f"Mark certs expiring within DAYS as warning (default: {DEFAULT_WARN_DAYS}).",
+    )
+    parser.add_argument("--strict", action="store_true", help="Exit with code 1 if any certificate is expiring soon.")
+    parser.add_argument("--protocols", action="store_true", help="Probe support for TLSv1.0, 1.1, 1.2, and 1.3.")
+    parser.add_argument("--save-pem", dest="save_pem", metavar="PATH", help="Save leaf certificate in PEM format (first target).")
+    parser.add_argument("--no-geo", action="store_true", help="Skip GeoIP/ASN enrichment.")
+    parser.add_argument("--provider", choices=VALID_PROVIDERS, default="auto", help="GeoIP provider.")
+    parser.add_argument("--https", action="store_true", help="Shortcut for --provider ipwho.")
+    out = parser.add_mutually_exclusive_group()
+    out.add_argument("--json", action="store_true", help="Output results as JSON.")
+    out.add_argument("--csv", action="store_true", help="Output results as CSV.")
+    parser.add_argument("-o", "--output", dest="output_file", metavar="PATH", help="Write output to a file.")
+    parser.add_argument("--no-banner", action="store_true", help="Hide ASCII banner.")
+    parser.add_argument("--no-color", action="store_true", help="Disable ANSI colors.")
+    parser.add_argument("-v", "--version", action="version", version=f"%(prog)s {__version__}")
+    return parser
+
+
+def tls_main(argv: Optional[Sequence[str]] = None, prog: str = "ip-tls") -> int:
+    parser = build_tls_parser(prog=prog)
+    args = parser.parse_args(argv)
+
+    if args.timeout <= 0:
+        parser.error("--timeout must be greater than 0")
+    if args.port is not None and not (1 <= args.port <= 65535):
+        parser.error("--port must be between 1 and 65535")
+    if args.warn_days < 0:
+        parser.error("--warn-days cannot be negative")
+
+    family: Optional[int] = socket.AF_INET if args.ipv4_only else (socket.AF_INET6 if args.ipv6_only else None)
+    provider = "ipwho" if args.https else args.provider
+
+    results = inspect_tls_targets(
+        args.targets,
+        port=args.port,
+        timeout=args.timeout,
+        family=family,
+        warn_days=args.warn_days,
+        check_protocols=args.protocols,
+        include_pem=bool(args.save_pem),
+        do_geo=not args.no_geo,
+        provider=provider,
+    )
+
+    if args.save_pem:
+        pem_data = next((r.pem for r in results if r.pem), None)
+        if not pem_data:
+            print("Error: No certificate PEM available to save.", file=sys.stderr)
+            return 2
+        try:
+            Path(args.save_pem).write_text(pem_data, encoding="utf-8")
+        except OSError as exc:
+            print(f"Error writing PEM file '{args.save_pem}': {exc}", file=sys.stderr)
+            return 2
+
+    is_file = bool(args.output_file)
+    is_tty = hasattr(sys.stdout, "isatty") and sys.stdout.isatty()
+    use_color = False if (is_file or args.json or args.csv) else supports_color(sys.stdout, args.no_color)
+    show_banner = not args.no_banner and not is_file and not args.json and not args.csv and is_tty
+    palette = Palette(enabled=use_color)
+
+    if args.json:
+        rendered = format_tls_json(results)
+    elif args.csv:
+        rendered = format_tls_csv(results)
+    else:
+        rendered = format_tls_table(results, palette=palette, show_banner=show_banner)
+
+    rc = _write_or_print(rendered, args.output_file)
+    if rc != 0:
+        return rc
+    return 0 if all(r.is_ok(strict=args.strict) for r in results) else 1
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if raw_argv and raw_argv[0] == "trace":
-        return trace_main(raw_argv[1:], prog="ip-identifier trace")
+    if raw_argv:
+        cmd = raw_argv[0]
+        if cmd == "trace":
+            return trace_main(raw_argv[1:], prog="ip-identifier trace")
+        if cmd == "ping":
+            return ping_main(raw_argv[1:], prog="ip-identifier ping")
+        if cmd == "dns":
+            return dns_main(raw_argv[1:], prog="ip-identifier dns")
+        if cmd == "tls":
+            return tls_main(raw_argv[1:], prog="ip-identifier tls")
 
     parser = build_parser()
     args = parser.parse_args(raw_argv)

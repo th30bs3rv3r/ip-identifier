@@ -17,8 +17,9 @@ import threading
 import time
 from typing import Callable, Optional, Protocol, Sequence
 
+from .dns_client import fast_reverse_dns_batch
 from .models import HopResult, IPResult, ProbeSample, TcpCheckResult, TraceResult, classify_ip, is_public_ip
-from .providers import ProviderError, enrich_ips, resolve_reverse_dns_batch, resolve_target
+from .providers import ProviderError, enrich_ips, resolve_target
 
 DEFAULT_MAX_HOPS = 30
 DEFAULT_PROBES = 3
@@ -668,7 +669,7 @@ def _enrich_trace_result(
     do_geo: bool,
     provider: str,
     geo_timeout: float,
-    rdns_resolver: Callable[[Sequence[str]], dict[str, Optional[str]]] = resolve_reverse_dns_batch,
+    rdns_resolver: Optional[Callable[[Sequence[str]], dict[str, Optional[str]]]] = None,
     geo_enricher: Callable[..., dict[str, IPResult]] = enrich_ips,
 ) -> None:
     all_ips = [ip for hop in result.hops for ip in hop.ips]
@@ -679,14 +680,15 @@ def _enrich_trace_result(
     dns_map: dict[str, Optional[str]] = {}
     geo_map: dict[str, IPResult] = {}
 
+    active_rdns = rdns_resolver if rdns_resolver is not None else fast_reverse_dns_batch
     if do_dns and do_geo:
         with ThreadPoolExecutor(max_workers=2) as executor:
-            dns_future = executor.submit(rdns_resolver, unique_ips)
+            dns_future = executor.submit(active_rdns, unique_ips)
             geo_future = executor.submit(geo_enricher, unique_ips, provider=provider, timeout=geo_timeout)
             dns_map = dns_future.result()
             geo_map = geo_future.result()
     elif do_dns:
-        dns_map = rdns_resolver(unique_ips)
+        dns_map = active_rdns(unique_ips)
     elif do_geo:
         geo_map = geo_enricher(unique_ips, provider=provider, timeout=geo_timeout)
 
@@ -982,7 +984,7 @@ def watch_trace(
             if new_ips:
                 checked_ips.update(new_ips)
                 if do_dns:
-                    known_dns.update(resolve_reverse_dns_batch(new_ips))
+                    known_dns.update(fast_reverse_dns_batch(new_ips))
                 if do_geo:
                     known_geo.update(enrich_ips(new_ips, provider=provider, timeout=geo_timeout))
 

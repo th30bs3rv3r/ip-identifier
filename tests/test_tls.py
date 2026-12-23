@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ip_identifier import cli, formatter, models, tls_inspector
+from nwtools import cli, formatter, models, tls_inspector
 
 
 class TestTlsHelpers(unittest.TestCase):
@@ -89,9 +89,9 @@ class TestTlsInspectAndCLI(unittest.TestCase):
         fake_ctx.wrap_socket.return_value = fake_tls
 
         with (
-            mock.patch("ip_identifier.tls_inspector.resolve_target", return_value=("93.184.216.34", "example.com", mock.Mock(version=4))),
+            mock.patch("nwtools.tls_inspector.resolve_target", return_value=("93.184.216.34", "example.com", mock.Mock(version=4))),
             mock.patch("socket.create_connection", return_value=fake_raw),
-            mock.patch("ip_identifier.tls_inspector._create_verified_context", return_value=fake_ctx),
+            mock.patch("nwtools.tls_inspector._create_verified_context", return_value=fake_ctx),
             mock.patch("ssl.DER_cert_to_PEM_cert", return_value="-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n"),
         ):
             res = tls_inspector.inspect_tls("example.com", include_pem=True, do_geo=False)
@@ -128,7 +128,7 @@ class TestTlsInspectAndCLI(unittest.TestCase):
             pem_path = Path(tmpdir) / "cert.pem"
             expiring.pem = "-----BEGIN CERTIFICATE-----\nABC\n-----END CERTIFICATE-----\n"
             stdout = io.StringIO()
-            with mock.patch("ip_identifier.cli.inspect_tls_targets", return_value=[expiring]), mock.patch("sys.stdout", stdout):
+            with mock.patch("nwtools.cli.inspect_tls_targets", return_value=[expiring]), mock.patch("sys.stdout", stdout):
                 code = cli.tls_main(["--strict", "--save-pem", str(pem_path), "--json", "example.com"])
             self.assertEqual(code, 1)
             self.assertIn("BEGIN CERTIFICATE", pem_path.read_text(encoding="utf-8"))

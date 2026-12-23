@@ -29,7 +29,7 @@ from .formatter import (
 from .helpers import CookieStore
 
 
-def build_parser(prog: str = "ip-fetch") -> argparse.ArgumentParser:
+def build_parser(prog: str = "nwtools fetch") -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog,
         usage=f"{prog} [OPTIONS] URL [URL ...]",
@@ -41,13 +41,13 @@ def build_parser(prog: str = "ip-fetch") -> argparse.ArgumentParser:
         ),
         epilog=(
             "Examples:\n"
-            "  ip-fetch https://api.github.com/zen\n"
-            "  ip-fetch https://httpbin.org/get -q foo=bar --timing --info\n"
-            "  ip-fetch https://httpbin.org/post -j name=prince -j active=true --pick json.name\n"
-            "  ip-fetch https://example.com -I --audit\n"
-            "  ip-fetch http://github.com -I --timing\n"
-            "  ip-fetch https://example.com/archive.zip -O -c --parts 4 --sha256 <hash>\n"
-            "  ip-fetch -f urls.txt --workers 6 --meta-json\n"
+            f"  {prog} https://api.github.com/zen\n"
+            f"  {prog} https://httpbin.org/get -q foo=bar --timing --info\n"
+            f"  {prog} https://httpbin.org/post -j name=prince -j active=true --pick json.name\n"
+            f"  {prog} https://example.com -I --audit\n"
+            f"  {prog} http://github.com -I --timing\n"
+            f"  {prog} https://example.com/archive.zip -O -c --parts 4 --sha256 <hash>\n"
+            f"  {prog} -f urls.txt --workers 6 --meta-json\n"
             "\n"
             "Environment Variables:\n"
             "  NO_COLOR    Disable ANSI colors when set to any non-empty value\n"
@@ -129,7 +129,7 @@ def _load_urls(positional: Sequence[str], input_file: Optional[str]) -> list[str
     return urls
 
 
-def main(argv: Optional[Sequence[str]] = None, prog: str = "ip-fetch") -> int:
+def main(argv: Optional[Sequence[str]] = None, prog: str = "nwtools fetch") -> int:
     parser = build_parser(prog=prog)
     args = parser.parse_args(argv)
 

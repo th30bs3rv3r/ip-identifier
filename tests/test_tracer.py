@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ip_identifier import cli, formatter, models, tracer
+from nwtools import cli, formatter, models, tracer
 
 
 class FakeBackend:
@@ -127,7 +127,7 @@ class TestSystemParserAndTraceEngine(unittest.TestCase):
                 3: [models.ProbeSample(seq=1, ip="8.8.8.8", rtt_ms=18.0, status="destination")],
             }
         )
-        with mock.patch("ip_identifier.tracer.enrich_ips", return_value={
+        with mock.patch("nwtools.tracer.enrich_ips", return_value={
             "8.8.8.8": models.IPResult(
                 target="8.8.8.8",
                 query="8.8.8.8",
@@ -140,7 +140,7 @@ class TestSystemParserAndTraceEngine(unittest.TestCase):
                 latitude=39.03,
                 longitude=-77.5,
             )
-        }), mock.patch("ip_identifier.tracer.fast_reverse_dns_batch", return_value={"8.8.8.8": "dns.google"}):
+        }), mock.patch("nwtools.tracer.fast_reverse_dns_batch", return_value={"8.8.8.8": "dns.google"}):
             result = tracer.trace_target(
                 "8.8.8.8",
                 max_hops=10,
@@ -164,7 +164,7 @@ class TestSystemParserAndTraceEngine(unittest.TestCase):
             }
         )
         tcp_ok = models.TcpCheckResult(host="1.1.1.1", ip="1.1.1.1", port=443, reachable=True, rtt_ms=12.4)
-        with mock.patch("ip_identifier.tracer.check_tcp_reachability", return_value=tcp_ok) as tcp_mock:
+        with mock.patch("nwtools.tracer.check_tcp_reachability", return_value=tcp_ok) as tcp_mock:
             result = tracer.trace_target(
                 "1.1.1.1",
                 max_hops=4,
@@ -305,14 +305,14 @@ class TestTraceFormattingAndCLI(unittest.TestCase):
         sample_lookup = models.IPResult(target="8.8.8.8", query="8.8.8.8", country="United States")
 
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.trace_target", return_value=sample_trace) as trace_mock, mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.trace_target", return_value=sample_trace) as trace_mock, mock.patch("sys.stdout", stdout):
             code = cli.main(["trace", "--json", "example.com"])
         self.assertEqual(code, 0)
         trace_mock.assert_called_once()
         self.assertEqual(json.loads(stdout.getvalue())["target"], "example.com")
 
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.lookup_target", return_value=sample_lookup) as lookup_mock, mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.lookup_target", return_value=sample_lookup) as lookup_mock, mock.patch("sys.stdout", stdout):
             code = cli.main(["--json", "8.8.8.8"])
         self.assertEqual(code, 0)
         lookup_mock.assert_called_once()
@@ -321,7 +321,7 @@ class TestTraceFormattingAndCLI(unittest.TestCase):
         sample_trace = self._sample_trace()
         with tempfile.TemporaryDirectory() as tmpdir:
             out_path = Path(tmpdir) / "trace.csv"
-            with mock.patch("ip_identifier.cli.trace_target", return_value=sample_trace):
+            with mock.patch("nwtools.cli.trace_target", return_value=sample_trace):
                 code = cli.trace_main(["--csv", "-o", str(out_path), "example.com"])
             self.assertEqual(code, 0)
             self.assertIn("198.51.100.1", out_path.read_text(encoding="utf-8"))

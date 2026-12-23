@@ -10,7 +10,7 @@ import struct
 import unittest
 from unittest import mock
 
-from ip_identifier import cli, dns_client, formatter, models
+from nwtools import cli, dns_client, formatter, models
 
 
 def _build_fake_response(
@@ -162,7 +162,7 @@ class TestDnsFormatAndCLI(unittest.TestCase):
     def test_cli_at_server_and_compare(self) -> None:
         res = models.DnsQueryResult(query="example.com", rtype="MX", server="1.1.1.1", records=[models.DnsRecord("example.com", "MX", 300, "mail.example.com", priority=10)])
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.query_dns", return_value=res) as mocked, mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.query_dns", return_value=res) as mocked, mock.patch("sys.stdout", stdout):
             code = cli.main(["dns", "example.com", "MX", "@1.1.1.1", "--json"])
         self.assertEqual(code, 0)
         self.assertEqual(mocked.call_args.kwargs["server"], "1.1.1.1")

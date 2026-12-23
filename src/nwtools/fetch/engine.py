@@ -288,7 +288,7 @@ def _send_single_request(
 
     send_headers = list(headers)
     if not _has_header(send_headers, "User-Agent"):
-        send_headers.append(("User-Agent", f"ip-fetch/{__version__}"))
+        send_headers.append(("User-Agent", f"nwtools/{__version__}"))
     if not _has_header(send_headers, "Accept"):
         send_headers.append(("Accept", "*/*"))
     if allow_compression and not _has_header(send_headers, "Accept-Encoding") and not _has_header(send_headers, "Range"):

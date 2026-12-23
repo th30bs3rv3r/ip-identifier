@@ -420,7 +420,7 @@ def lookup_geo_info(ip_text: str, timeout: float = 4.0) -> Optional[GeoSummary]:
     except ValueError:
         return None
 
-    headers = {"Accept": "application/json", "User-Agent": f"ip-fetch/{__version__}"}
+    headers = {"Accept": "application/json", "User-Agent": f"nwtools/{__version__}"}
     # Try ip-api.com first, then ipwho.is HTTPS fallback.
     try:
         req = Request(

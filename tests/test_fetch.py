@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 import zlib
 
-from ip_fetch import cli, engine, formatter, helpers
+from nwtools.fetch import cli, engine, formatter, helpers
 
 LARGE_BLOB = bytes((i * 37) % 256 for i in range(400_000))
 LARGE_BLOB_SHA256 = hashlib.sha256(LARGE_BLOB).hexdigest()

@@ -53,7 +53,7 @@ IP_API_FIELDS = ",".join(
 
 IP_API_BATCH_LIMIT = 100
 DEFAULT_TIMEOUT = 10.0
-USER_AGENT = f"ip-identifier/{__version__}"
+USER_AGENT = f"nwtools/{__version__}"
 VALID_PROVIDERS = ("auto", "ip-api", "ipwho")
 
 Fetcher = Callable[[str, float], dict[str, Any]]

@@ -3,15 +3,15 @@ requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ip-identifier"
+name = "nwtools"
 version = "2.3.0"
-description = "Cross-platform CLI tool for IPv4/IPv6 geolocation and network information gathering."
+description = "Zero-dependency cross-platform networking toolkit (IP lookup, traceroute, ping, DNS/DoH, TLS inspector, and HTTP/HTTPS fetcher)."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Prince Gautam" }]
 requires-python = ">=3.9"
-keywords = ["ip", "geolocation", "osint", "cli", "ipv4", "ipv6", "network"]
+keywords = ["nwtools", "network", "ip", "traceroute", "ping", "dns", "tls", "curl", "http", "cli"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -34,12 +34,13 @@ classifiers = [
 dependencies = []
 
 [project.scripts]
-ip-identifier = "ip_identifier.cli:main"
-ip-trace = "ip_identifier.cli:trace_main"
-ip-ping = "ip_identifier.cli:ping_main"
-ip-dns = "ip_identifier.cli:dns_main"
-ip-tls = "ip_identifier.cli:tls_main"
-ip-fetch = "ip_fetch.cli:main"
+nwtools = "nwtools.cli:main"
+ip-identifier = "nwtools.cli:main"
+ip-trace = "nwtools.cli:trace_main"
+ip-ping = "nwtools.cli:ping_main"
+ip-dns = "nwtools.cli:dns_main"
+ip-tls = "nwtools.cli:tls_main"
+ip-fetch = "nwtools.fetch.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

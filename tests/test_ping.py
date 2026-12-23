@@ -8,7 +8,7 @@ import json
 import unittest
 from unittest import mock
 
-from ip_identifier import cli, formatter, models, pinger
+from nwtools import cli, formatter, models, pinger
 
 
 class FakePingBackend:
@@ -57,7 +57,7 @@ class TestPingMathAndEngine(unittest.TestCase):
 
     def test_ping_falls_back_to_tcp_when_no_backend(self) -> None:
         tcp_ok = models.TcpCheckResult(host="1.1.1.1", ip="1.1.1.1", port=443, reachable=True, rtt_ms=11.5)
-        with mock.patch("ip_identifier.pinger.check_tcp_reachability", return_value=tcp_ok):
+        with mock.patch("nwtools.pinger.check_tcp_reachability", return_value=tcp_ok):
             res = pinger.ping_target(
                 "1.1.1.1",
                 count=2,
@@ -139,25 +139,25 @@ class TestPingFormatterAndCLI(unittest.TestCase):
         fail = models.PingTargetResult(target="bad", error="Could not resolve")
 
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.ping_targets", return_value=[ok]), mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.ping_targets", return_value=[ok]), mock.patch("sys.stdout", stdout):
             self.assertEqual(cli.main(["ping", "--json", "8.8.8.8"]), 0)
         self.assertEqual(json.loads(stdout.getvalue())["resolved_ip"], "8.8.8.8")
 
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.ping_targets", return_value=[fail]), mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.ping_targets", return_value=[fail]), mock.patch("sys.stdout", stdout):
             self.assertEqual(cli.ping_main(["--json", "bad"]), 1)
 
     def test_cli_dash_ping_alias_and_flags(self) -> None:
         ok = models.PingTargetResult(target="google.com", resolved_ip="2404:6800:4013:c00::8b", method="win-icmpv6", sent=2, received=2, loss_pct=0.0, avg_ms=10.0)
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.watch_ping", return_value=[ok]) as watch_mock, mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.watch_ping", return_value=[ok]) as watch_mock, mock.patch("sys.stdout", stdout):
             self.assertEqual(cli.main(["-ping", "-t", "-6", "google.com"]), 0)
         self.assertIsNone(watch_mock.call_args.kwargs["count"])
         self.assertEqual(watch_mock.call_args.kwargs["family"], __import__("socket").AF_INET6)
         self.assertIn("2404:6800:4013:c00::8b", stdout.getvalue())
 
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.ping_targets", return_value=[ok]) as ping_mock, mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.ping_targets", return_value=[ok]) as ping_mock, mock.patch("sys.stdout", stdout):
             self.assertEqual(cli.main(["-ping", "-4", "google.com"]), 0)
         self.assertEqual(ping_mock.call_args.kwargs["family"], __import__("socket").AF_INET)
 

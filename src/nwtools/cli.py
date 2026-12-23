@@ -65,23 +65,24 @@ from .tracer import (
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="ip-identifier",
-        usage="ip-identifier [OPTIONS] [TARGET ...]  |  ip-identifier <COMMAND> [ARGS ...]",
+        prog="nwtools",
+        usage="nwtools [OPTIONS] [TARGET ...]  |  nwtools <COMMAND> [ARGS ...]",
         description=(
-            "Cross-platform IPv4/IPv6 geolocation and network diagnostics toolkit\n"
-            "(Windows, Linux, macOS, Termux — zero runtime dependencies).\n\n"
+            "Cross-platform networking toolkit (Windows, Linux, macOS, Termux)\n"
+            "with zero runtime dependencies.\n\n"
             "Run with no targets (or 'me') to inspect your own public IP.\n"
-            "Pass a subcommand (trace, ping, dns, tls, fetch) for deeper network diagnostics."
+            "Subcommands: lookup, trace, ping, dns, tls, fetch."
         ),
         epilog=(
-            "Commands & Aliases:\n"
-            "  trace   (alias: ip-trace)                 Parallel, GeoIP/ASN-enriched traceroute\n"
-            "  ping    (aliases: -ping, --ping, ip-ping) Parallel multi-target ICMP/TCP ping\n"
-            "  dns     (alias: ip-dns)                   DNS client (UDP/TCP), DoH, PTR & propagation\n"
-            "  tls     (alias: ip-tls)                   TLS handshake, cert expiry & protocol audit\n"
-            "  fetch   (alias: ip-fetch)                 Timed HTTP/HTTPS client & parallel downloader\n"
+            "Commands (legacy aliases also installed):\n"
+            "  lookup  (default, alias: ip-identifier)    IPv4/IPv6/domain/URL geolocation\n"
+            "  trace   (alias: ip-trace)                  Parallel, GeoIP/ASN-enriched traceroute\n"
+            "  ping    (aliases: -ping, --ping, ip-ping)  Parallel multi-target ICMP/TCP ping\n"
+            "  dns     (alias: ip-dns)                    DNS client (UDP/TCP), DoH, PTR & propagation\n"
+            "  tls     (alias: ip-tls)                    TLS handshake, cert expiry & protocol audit\n"
+            "  fetch   (alias: ip-fetch)                  Timed HTTP/HTTPS client & parallel downloader\n"
             "\n"
-            "Subcommand Key Flags (run 'ip-identifier <cmd> --help' for all options):\n"
+            "Subcommand Key Flags (run 'nwtools <cmd> --help' for all options):\n"
             "  trace : -m/--max-hops N  -q/--queries N  -w/--timeout S  --workers N\n"
             "          -4 | -6  -n/--no-dns  --no-geo  --tcp-port PORT  --no-tcp-check\n"
             "          --watch [--count N] [--interval S]  --map  --json | --csv  -o PATH\n"
@@ -99,56 +100,56 @@ def build_parser() -> argparse.ArgumentParser:
             "\n"
             "Examples:\n"
             "  [Lookup]\n"
-            "    ip-identifier                           Look up your own public IP\n"
-            "    ip-identifier 8.8.8.8                   IPv4 geolocation & ISP/ASN info\n"
-            "    ip-identifier 2001:4860:4860::8888      IPv6 geolocation lookup\n"
-            "    ip-identifier https://example.com/path  Extract domain, resolve & look up\n"
-            "    ip-identifier -f targets.txt --csv -o out.csv\n"
-            "    echo 8.8.8.8 | ip-identifier -f - --json\n"
-            "    ip-identifier --https --map 1.1.1.1     Use HTTPS provider + map link\n"
+            "    nwtools                                  Look up your own public IP\n"
+            "    nwtools 8.8.8.8                          IPv4 geolocation & ISP/ASN info\n"
+            "    nwtools lookup 2001:4860:4860::8888      IPv6 geolocation lookup\n"
+            "    nwtools https://example.com/path         Extract domain, resolve & look up\n"
+            "    nwtools -f targets.txt --csv -o out.csv\n"
+            "    echo 8.8.8.8 | nwtools -f - --json\n"
+            "    nwtools --https --map 1.1.1.1            Use HTTPS provider + map link\n"
             "\n"
             "  [Traceroute]\n"
-            "    ip-identifier trace 8.8.8.8 --map       Parallel GeoIP-enriched trace\n"
-            "    ip-trace -6 2001:4860:4860::8888        Force IPv6 trace\n"
-            "    ip-trace --tcp-port 443 example.com     Trace + verify TCP/443 reachability\n"
-            "    ip-trace --watch --count 5 1.1.1.1      MTR-style continuous trace\n"
+            "    nwtools trace 8.8.8.8 --map              Parallel GeoIP-enriched trace\n"
+            "    nwtools trace -6 2001:4860:4860::8888    Force IPv6 trace\n"
+            "    nwtools trace --tcp-port 443 example.com Trace + verify TCP/443 reachability\n"
+            "    nwtools trace --watch --count 5 1.1.1.1  MTR-style continuous trace\n"
             "\n"
             "  [Ping]\n"
-            "    ip-identifier ping 8.8.8.8 1.1.1.1      Parallel multi-target ICMP ping\n"
-            "    ip-identifier -ping -t 8.8.8.8          Ping continuously until Ctrl+C\n"
-            "    ip-identifier -ping -4 google.com       Resolve IPv4 & ping over IPv4\n"
-            "    ip-identifier -ping -6 google.com       Resolve IPv6 & ping over IPv6\n"
-            "    ip-ping example.com --tcp --port 443    TCP connect ping fallback\n"
+            "    nwtools ping 8.8.8.8 1.1.1.1             Parallel multi-target ICMP ping\n"
+            "    nwtools ping -t 8.8.8.8                  Ping continuously until Ctrl+C\n"
+            "    nwtools ping -4 google.com               Resolve IPv4 & ping over IPv4\n"
+            "    nwtools ping -6 google.com               Resolve IPv6 & ping over IPv6\n"
+            "    nwtools ping example.com --tcp -p 443    TCP connect ping fallback\n"
             "\n"
             "  [DNS]\n"
-            "    ip-identifier dns example.com           Query A records\n"
-            "    ip-identifier dns google.com MX @1.1.1.1\n"
-            "    ip-identifier dns example.com ALL       Query all common record types\n"
-            "    ip-identifier dns example.com --compare Check propagation across 4 resolvers\n"
-            "    ip-identifier dns example.com --doh --doh-url https://dns.google/resolve\n"
-            "    ip-identifier dns 8.8.8.8               Auto reverse PTR lookup\n"
+            "    nwtools dns example.com                  Query A records\n"
+            "    nwtools dns google.com MX @1.1.1.1\n"
+            "    nwtools dns example.com ALL              Query all common record types\n"
+            "    nwtools dns example.com --compare        Check propagation across 4 resolvers\n"
+            "    nwtools dns example.com --doh --doh-url https://dns.google/resolve\n"
+            "    nwtools dns 8.8.8.8                      Auto reverse PTR lookup\n"
             "\n"
             "  [TLS]\n"
-            "    ip-identifier tls github.com            Inspect cert, expiry & timings\n"
-            "    ip-tls example.com --protocols          Audit TLSv1.0/1.1/1.2/1.3 support\n"
-            "    ip-tls example.com --strict --warn-days 30\n"
-            "    ip-tls github.com --save-pem cert.pem   Save leaf cert as PEM\n"
+            "    nwtools tls github.com                   Inspect cert, expiry & timings\n"
+            "    nwtools tls example.com --protocols      Audit TLSv1.0/1.1/1.2/1.3 support\n"
+            "    nwtools tls example.com --strict --warn-days 30\n"
+            "    nwtools tls github.com --save-pem cert.pem\n"
             "\n"
             "  [HTTP Fetch]\n"
-            "    ip-identifier fetch https://api.github.com/zen --timing\n"
-            "    ip-fetch https://httpbin.org/post -j name=prince --pick json.name\n"
-            "    ip-fetch https://github.com -I --audit --info\n"
-            "    ip-fetch https://example.com/file.zip -O -c --parts 4 --sha256 <hex>\n"
+            "    nwtools fetch https://api.github.com/zen --timing\n"
+            "    nwtools fetch https://httpbin.org/post -j name=prince --pick json.name\n"
+            "    nwtools fetch https://github.com -I --audit --info\n"
+            "    nwtools fetch https://example.com/file.zip -O -c --parts 4 --sha256 <hex>\n"
             "\n"
             "Environment Variables:\n"
             "  NO_COLOR    Disable ANSI color output when set to any non-empty value\n"
             "\n"
             "Exit Codes:\n"
-            "  0  All lookups/probes succeeded (or valid/non-strict TLS cert)\n"
-            "  1  One or more lookups/probes failed, or TLS verification/expiry error\n"
+            "  0  All lookups/probes/requests succeeded\n"
+            "  1  Failure, checksum mismatch, TLS error, or HTTP >=400 with --fail\n"
             "  2  Invalid CLI usage or file I/O error\n"
             "\n"
-            "Run 'ip-identifier <command> --help' for complete options of any subcommand."
+            "Run 'nwtools <command> --help' for complete options of any subcommand."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -918,18 +919,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv:
         cmd = raw_argv[0]
-        if cmd == "trace":
-            return trace_main(raw_argv[1:], prog="ip-identifier trace")
-        if cmd in ("ping", "-ping", "--ping"):
-            return ping_main(raw_argv[1:], prog="ip-identifier ping")
-        if cmd == "dns":
-            return dns_main(raw_argv[1:], prog="ip-identifier dns")
-        if cmd == "tls":
-            return tls_main(raw_argv[1:], prog="ip-identifier tls")
-        if cmd == "fetch":
-            from ip_fetch.cli import main as fetch_main
+        if cmd == "lookup":
+            raw_argv = raw_argv[1:]
+        elif cmd == "trace":
+            return trace_main(raw_argv[1:], prog="nwtools trace")
+        elif cmd in ("ping", "-ping", "--ping"):
+            return ping_main(raw_argv[1:], prog="nwtools ping")
+        elif cmd == "dns":
+            return dns_main(raw_argv[1:], prog="nwtools dns")
+        elif cmd == "tls":
+            return tls_main(raw_argv[1:], prog="nwtools tls")
+        elif cmd == "fetch":
+            from .fetch.cli import main as fetch_main
 
-            return fetch_main(raw_argv[1:], prog="ip-identifier fetch")
+            return fetch_main(raw_argv[1:], prog="nwtools fetch")
 
     parser = build_parser()
     args = parser.parse_args(raw_argv)

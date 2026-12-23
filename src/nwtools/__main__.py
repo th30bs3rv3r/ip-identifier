@@ -1,4 +1,4 @@
-"""Allow running with `python -m ip_fetch`."""
+"""Allow running the package with `python -m nwtools`."""
 
 from __future__ import annotations
 

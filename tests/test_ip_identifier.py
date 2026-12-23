@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ip_identifier import cli, formatter, models, providers
+from nwtools import cli, formatter, models, providers
 
 SAMPLE_IP_API = {
     "status": "success",
@@ -241,7 +241,7 @@ class TestFormatter(unittest.TestCase):
         self.assertIn("Longitude   : -77.500000", text)
         self.assertIn("Hosting/DC", text)
         self.assertIn("openstreetmap.org", text)
-        self.assertIn("___ ____", text)
+        self.assertIn("_   ___", text)
 
     def test_error_table_output(self) -> None:
         err = models.IPResult(target="bad.host", status="error", error="Could not resolve")
@@ -291,13 +291,13 @@ class TestCLI(unittest.TestCase):
         err_res = models.IPResult(target="bad", status="error", error="failed")
 
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.lookup_target", return_value=ok_res), mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.lookup_target", return_value=ok_res), mock.patch("sys.stdout", stdout):
             code = cli.main(["--json", "8.8.8.8"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(stdout.getvalue())["query"], "8.8.8.8")
 
         stdout = io.StringIO()
-        with mock.patch("ip_identifier.cli.lookup_target", return_value=err_res), mock.patch("sys.stdout", stdout):
+        with mock.patch("nwtools.cli.lookup_target", return_value=err_res), mock.patch("sys.stdout", stdout):
             code = cli.main(["--json", "bad"])
         self.assertEqual(code, 1)
 
@@ -305,7 +305,7 @@ class TestCLI(unittest.TestCase):
         ok_res = models.IPResult(target="1.1.1.1", query="1.1.1.1", provider="ipwho")
         with tempfile.TemporaryDirectory() as tmpdir:
             out_path = Path(tmpdir) / "out.csv"
-            with mock.patch("ip_identifier.cli.lookup_target", return_value=ok_res) as mocked:
+            with mock.patch("nwtools.cli.lookup_target", return_value=ok_res) as mocked:
                 code = cli.main(["--https", "--csv", "-o", str(out_path), "1.1.1.1"])
             self.assertEqual(code, 0)
             self.assertEqual(mocked.call_args.kwargs["provider"], "ipwho")

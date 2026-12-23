@@ -430,7 +430,7 @@ def query_doh(
         url,
         headers={
             "Accept": "application/dns-json",
-            "User-Agent": f"ip-identifier/{__version__}",
+            "User-Agent": f"nwtools/{__version__}",
         },
     )
     started = time.perf_counter()

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ip-identifier"
-version = "2.2.0"
+version = "2.3.0"
 description = "Cross-platform CLI tool for IPv4/IPv6 geolocation and network information gathering."
 readme = "README.md"
 license = "MIT"
@@ -39,6 +39,7 @@ ip-trace = "ip_identifier.cli:trace_main"
 ip-ping = "ip_identifier.cli:ping_main"
 ip-dns = "ip_identifier.cli:dns_main"
 ip-tls = "ip_identifier.cli:tls_main"
+ip-fetch = "ip_fetch.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

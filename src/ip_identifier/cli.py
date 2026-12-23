@@ -71,7 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Cross-platform IPv4/IPv6 geolocation and network diagnostics toolkit\n"
             "(Windows, Linux, macOS, Termux — zero runtime dependencies).\n\n"
             "Run with no targets (or 'me') to inspect your own public IP.\n"
-            "Pass a subcommand (trace, ping, dns, tls) for deeper network diagnostics."
+            "Pass a subcommand (trace, ping, dns, tls, fetch) for deeper network diagnostics."
         ),
         epilog=(
             "Commands & Aliases:\n"
@@ -79,6 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  ping    (aliases: -ping, --ping, ip-ping) Parallel multi-target ICMP/TCP ping\n"
             "  dns     (alias: ip-dns)                   DNS client (UDP/TCP), DoH, PTR & propagation\n"
             "  tls     (alias: ip-tls)                   TLS handshake, cert expiry & protocol audit\n"
+            "  fetch   (alias: ip-fetch)                 Timed HTTP/HTTPS client & parallel downloader\n"
             "\n"
             "Subcommand Key Flags (run 'ip-identifier <cmd> --help' for all options):\n"
             "  trace : -m/--max-hops N  -q/--queries N  -w/--timeout S  --workers N\n"
@@ -92,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
             "          -w/--timeout S  --json | --csv  -o PATH\n"
             "  tls   : -p/--port PORT  -w/--timeout S  -4 | -6  --warn-days DAYS\n"
             "          --strict  --protocols  --save-pem PATH  --no-geo  --json | --csv\n"
+            "  fetch : -X METHOD  -I/--head  -H K:V  -q K=V  -d DATA  -j K=V|JSON  -F K=V\n"
+            "          --bearer TOK  --basic U:P  -o PATH  -O  -c  --parts N  --sha256 H\n"
+            "          --timing  --info  --audit  --pick EXPR  --meta-json  --fail\n"
             "\n"
             "Examples:\n"
             "  [Lookup]\n"
@@ -129,6 +133,12 @@ def build_parser() -> argparse.ArgumentParser:
             "    ip-tls example.com --protocols          Audit TLSv1.0/1.1/1.2/1.3 support\n"
             "    ip-tls example.com --strict --warn-days 30\n"
             "    ip-tls github.com --save-pem cert.pem   Save leaf cert as PEM\n"
+            "\n"
+            "  [HTTP Fetch]\n"
+            "    ip-identifier fetch https://api.github.com/zen --timing\n"
+            "    ip-fetch https://httpbin.org/post -j name=prince --pick json.name\n"
+            "    ip-fetch https://github.com -I --audit --info\n"
+            "    ip-fetch https://example.com/file.zip -O -c --parts 4 --sha256 <hex>\n"
             "\n"
             "Environment Variables:\n"
             "  NO_COLOR    Disable ANSI color output when set to any non-empty value\n"
@@ -916,6 +926,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return dns_main(raw_argv[1:], prog="ip-identifier dns")
         if cmd == "tls":
             return tls_main(raw_argv[1:], prog="ip-identifier tls")
+        if cmd == "fetch":
+            from ip_fetch.cli import main as fetch_main
+
+            return fetch_main(raw_argv[1:], prog="ip-identifier fetch")
 
     parser = build_parser()
     args = parser.parse_args(raw_argv)
